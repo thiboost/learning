@@ -30,6 +30,8 @@ interface OverviewViewProps {
   onLogin: () => void;
   onSeedSample: () => Promise<void>;
   seeding: boolean;
+  enrolledCourseIds?: string[];
+  isRegistered?: boolean;
 }
 
 const HERO_IMG = '/src/assets/images/hero_classroom_studio_1798159766519.jpg';
@@ -45,6 +47,8 @@ export function OverviewView({
   onLogin,
   onSeedSample,
   seeding,
+  enrolledCourseIds = [],
+  isRegistered = false,
 }: OverviewViewProps) {
   return (
     <div className="space-y-10 sm:space-y-12">
@@ -52,17 +56,17 @@ export function OverviewView({
       <section className="bg-white border border-slate-200 rounded-2xl sm:rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
         <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-center">
           <p className="text-xs font-medium text-slate-500">
-            Classe en ligne · Visio en direct · Messages interactifs
+            Intelligence Artificielle · Programmation · Montage vidéo · Visio en direct
           </p>
           <h1 className="mt-3 text-[clamp(1.9rem,3.6vw,3rem)] leading-[1.1] font-semibold font-display tracking-tight text-slate-900 [text-wrap:balance]">
             {isAuthenticated
               ? `Bonjour ${userName}, tout est prêt pour votre cours`
-              : 'Des cours en direct, fluides sur mobile comme sur ordinateur'}
+              : 'Maîtrisez l’IA, la programmation et le montage vidéo'}
           </h1>
           <p className="mt-4 text-[15px] leading-7 text-slate-600 max-w-[54ch]">
             {isAuthenticated
-              ? 'Lancez votre salle vidéo, animez des sondages et questions en direct, et corrigez les exercices remis par vos étudiants au même endroit.'
-              : 'Connectez-vous pour accéder aux cours interactifs, ouvrir vos séances vidéo en direct, animer la classe par messages interactifs et corriger chaque devoir.'}
+              ? 'Suivez vos classes, passez votre test de niveau, participez aux troncs communs en direct et progressez avec Savoir IA.'
+              : 'Connectez-vous pour rejoindre votre classe, évaluer votre niveau et suivre vos cours d’IA, programmation, montage vidéo, cybersécurité et pentesting.'}
           </p>
 
           <div className="mt-7 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -106,10 +110,20 @@ export function OverviewView({
       {isAuthenticated && (
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[
+            ...(effectiveRole === 'student'
+              ? [
+                  {
+                    tab: 'registration' as NavTab,
+                    title: 'Mon inscription',
+                    desc: isRegistered ? 'Modifier mes cours' : 'À compléter',
+                    Icon: UserCheck,
+                  },
+                ]
+              : []),
             {
               tab: 'courses' as NavTab,
               title: 'Cours',
-              desc: `${courses.length} module${courses.length > 1 ? 's' : ''} actif${courses.length > 1 ? 's' : ''}`,
+              desc: `${effectiveRole === 'student' ? enrolledCourseIds.length : courses.length} module${(effectiveRole === 'student' ? enrolledCourseIds.length : courses.length) > 1 ? 's' : ''} actif${(effectiveRole === 'student' ? enrolledCourseIds.length : courses.length) > 1 ? 's' : ''}`,
               Icon: BookOpen,
             },
             {
@@ -296,36 +310,48 @@ export function OverviewView({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-4 gap-1.5 pt-3 border-t border-slate-100 text-xs font-medium">
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseAndOpen(course.id, 'courses')}
-                        className="py-2 rounded-lg bg-blue-50 text-blue-800 hover:bg-blue-100 transition-colors"
-                      >
-                        Cours
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseAndOpen(course.id, 'video')}
-                        className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
-                      >
-                        Visio
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseAndOpen(course.id, 'messages')}
-                        className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
-                      >
-                        Chat
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseAndOpen(course.id, 'assignments')}
-                        className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
-                      >
-                        Devoirs
-                      </button>
-                    </div>
+                    {effectiveRole === 'student' && !enrolledCourseIds.includes(course.id) ? (
+                      <div className="pt-3 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('registration')}
+                          className="w-full py-2.5 rounded-xl bg-blue-700 text-white text-xs font-semibold hover:bg-blue-800 transition-colors"
+                        >
+                          S’inscrire à ce cours
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-4 gap-1.5 pt-3 border-t border-slate-100 text-xs font-medium">
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourseAndOpen(course.id, 'courses')}
+                          className="py-2 rounded-lg bg-blue-50 text-blue-800 hover:bg-blue-100 transition-colors"
+                        >
+                          Cours
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourseAndOpen(course.id, 'video')}
+                          className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
+                        >
+                          Visio
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourseAndOpen(course.id, 'messages')}
+                          className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
+                        >
+                          Chat
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourseAndOpen(course.id, 'assignments')}
+                          className="py-2 rounded-lg bg-slate-100 text-slate-800 hover:bg-slate-200 transition-colors"
+                        >
+                          Devoirs
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               ))}

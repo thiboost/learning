@@ -11,7 +11,13 @@ import {
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from './firebase';
 import { truncateText } from './validation';
-import type { ActiveRoomSummary, AdminUserEntry, UserProfile, UserRole } from '../types';
+import type {
+  ActiveRoomSummary,
+  AdminUserEntry,
+  StudentRegistration,
+  UserProfile,
+  UserRole,
+} from '../types';
 
 /**
  * Récupère tous les utilisateurs inscrits pour l'administrateur,
@@ -30,11 +36,18 @@ export async function fetchAllUsersForAdmin(): Promise<AdminUserEntry[]> {
     const enriched = await Promise.all(
       profiles.map(async (profile) => {
         let email = '';
+        let registration: StudentRegistration | null = null;
         try {
-          const privSnap = await getDoc(doc(db, 'users', profile.uid, 'private', 'info'));
+          const [privSnap, regSnap] = await Promise.all([
+            getDoc(doc(db, 'users', profile.uid, 'private', 'info')),
+            getDoc(doc(db, 'users', profile.uid, 'private', 'registration')),
+          ]);
           if (privSnap.exists()) {
             const data = privSnap.data() as { email?: string };
             email = typeof data.email === 'string' ? data.email : '';
+          }
+          if (regSnap.exists()) {
+            registration = regSnap.data() as StudentRegistration;
           }
         } catch {
           // Ignore missing private document
@@ -43,6 +56,7 @@ export async function fetchAllUsersForAdmin(): Promise<AdminUserEntry[]> {
           ...profile,
           email,
           hasTeacherRecord: teacherIds.has(profile.uid),
+          registration,
         } satisfies AdminUserEntry;
       })
     );
@@ -121,6 +135,7 @@ export async function deleteUserAsAdmin(uid: string, hasTeacherRecord: boolean):
   const path = `users/${uid}`;
   const batch = writeBatch(db);
   batch.delete(doc(db, 'users', uid, 'private', 'info'));
+  batch.delete(doc(db, 'users', uid, 'private', 'registration'));
   if (hasTeacherRecord) {
     batch.delete(doc(db, 'teachers', uid));
   }

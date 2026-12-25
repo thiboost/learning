@@ -1,8 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Download, Printer, Table2 } from 'lucide-react';
+import { Compass, Download, Printer, Table2 } from 'lucide-react';
 import { fetchCourseGradebook } from '../lib/extendedService';
+import {
+  fetchCourseLevelTests,
+  getLevelBadgeClasses,
+  getLevelBadgeLabel,
+} from '../lib/levelTestService';
 import { getReadableError } from '../lib/validation';
-import type { Assignment, Course, Submission, UserRole } from '../types';
+import type { Assignment, Course, LevelTestResult, Submission, UserRole } from '../types';
 
 interface GradebookViewProps {
   courses: Course[];
@@ -26,6 +31,7 @@ export function GradebookView({
 
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [subsMap, setSubsMap] = useState<Record<string, Submission[]>>({});
+  const [levelTests, setLevelTests] = useState<LevelTestResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,11 +40,15 @@ export function GradebookView({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchCourseGradebook(activeCourse.id, userId, isTeacher && isOwner, isAdmin)
-      .then((res) => {
+    Promise.all([
+      fetchCourseGradebook(activeCourse.id, userId, isTeacher && isOwner, isAdmin),
+      fetchCourseLevelTests(activeCourse.id, userId, isTeacher && isOwner, isAdmin),
+    ])
+      .then(([res, tests]) => {
         if (cancelled) return;
         setAssignments(res.assignments);
         setSubsMap(res.submissionsByAssignment);
+        setLevelTests(tests);
       })
       .catch((err) => {
         if (!cancelled) setError(getReadableError(err));
@@ -258,6 +268,61 @@ export function GradebookView({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </div>
+
+      {/* Diagnostic Level Test Performances */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400">
+              <Compass className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold font-display text-slate-900 dark:text-slate-100">
+                Performances &amp; tests de niveau
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isTeacher
+                  ? 'Résultats du diagnostic initial des étudiants inscrits à cette classe.'
+                  : 'Votre évaluation diagnostique pour cette classe.'}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            {levelTests.length} résultat{levelTests.length > 1 ? 's' : ''}
+          </span>
+        </div>
+
+        {levelTests.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400 py-3">
+            Aucun test de niveau enregistré pour cette classe pour le moment.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {levelTests.map((t) => (
+              <div
+                key={`${t.courseId}-${t.studentId}`}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    {t.studentName}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {activeCourse?.subject || 'Classe'} · Score {t.score}/{t.total}
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold ${getLevelBadgeClasses(
+                    t.levelBadge
+                  )}`}
+                >
+                  {getLevelBadgeLabel(t.levelBadge)}
+                </span>
+              </div>
+            ))}
           </div>
         )}
       </div>

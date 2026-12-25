@@ -23,6 +23,43 @@
       },
       "required": ["email", "updatedAt"]
     },
+    "UserRegistration": {
+      "title": "Dossier d'inscription étudiant",
+      "description": "Informations personnelles isolées d'inscription étudiant (mot de passe haché PBKDF2-SHA256 uniquement).",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "age": { "type": "integer", "minimum": 10, "maximum": 120 },
+        "maritalStatus": { "type": "string", "enum": ["celibataire", "marie", "divorce", "veuf", "autre"] },
+        "whatsapp": { "type": "string", "minLength": 6, "maxLength": 25, "pattern": "^[+0-9\\s\\-()]+$" },
+        "employmentStatus": { "type": "string", "enum": ["en_emploi", "sans_emploi", "etudiant", "independant"] },
+        "jobTitle": { "type": "string", "maxLength": 80 },
+        "selectedDomains": { "type": "array" },
+        "selectedCourseIds": { "type": "array" },
+        "passwordHash": { "type": "string", "maxLength": 128 },
+        "passwordSalt": { "type": "string", "maxLength": 64 },
+        "hasPassword": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fullName", "age", "maritalStatus", "whatsapp", "employmentStatus",
+        "jobTitle", "selectedDomains", "selectedCourseIds",
+        "passwordHash", "passwordSalt", "hasPassword", "updatedAt"
+      ]
+    },
+    "UserSecurityPattern": {
+      "title": "Verrouillage par schéma de dessin",
+      "description": "Empreinte PBKDF2-SHA256 salée du schéma de dessin 3x3 (aucun motif en clair).",
+      "type": "object",
+      "properties": {
+        "patternHash": { "type": "string", "maxLength": 128 },
+        "patternSalt": { "type": "string", "maxLength": 64 },
+        "hasPattern": { "type": "boolean" },
+        "patternEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["patternHash", "patternSalt", "hasPattern", "patternEnabled", "updatedAt"]
+    },
     "TeacherRecord": {
       "title": "Enregistrement enseignant",
       "description": "Registre des enseignants autorisés.",
@@ -37,7 +74,7 @@
     },
     "Course": {
       "title": "Cours interactif",
-      "description": "Cours créé par un enseignant avec Google Meet et simulateur.",
+      "description": "Cours créé par un enseignant avec salle vidéo embarquée et atelier pratique.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "minLength": 2, "maxLength": 120 },
@@ -45,12 +82,16 @@
         "level": { "type": "string", "minLength": 2, "maxLength": 40 },
         "summary": { "type": "string", "minLength": 4, "maxLength": 500 },
         "roomCode": { "type": "string", "minLength": 4, "maxLength": 20, "pattern": "^[A-Z0-9\\-]+$" },
-        "simulationType": { "type": "string", "enum": ["quadratic", "circuit", "steps"] },
-        "imageKey": { "type": "string", "enum": ["math", "physics", "literature", "studio"] },
+        "simulationType": { "type": "string", "enum": ["quadratic", "circuit", "steps", "cyber", "pentesting", "coding", "ai", "editing"] },
+        "imageKey": { "type": "string", "enum": ["math", "physics", "literature", "studio", "cyber", "pentesting", "coding", "network", "ai", "editing"] },
         "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "teacherName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "meetUri": { "type": "string", "maxLength": 300 },
         "meetCode": { "type": "string", "maxLength": 40 },
+        "isCommonCore": { "type": "boolean" },
+        "commonCoreGroup": { "type": "string", "maxLength": 80 },
+        "sharedRoomCode": { "type": "string", "maxLength": 20 },
+        "aiAutoReplyEnabled": { "type": "boolean" },
         "isPublished": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -91,6 +132,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["courseId", "studentId", "studentName", "teacherId", "completedLessonIds", "joinedAt", "updatedAt"]
+    },
+    "LevelTestResult": {
+      "title": "Résultat du test de niveau",
+      "description": "Score diagnostique d'un étudiant à son entrée dans une classe (visible par l'étudiant, l'enseignant du cours et l'admin).",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "score": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "total": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "levelBadge": { "type": "string", "enum": ["debutant", "intermediaire", "avance"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "studentId", "studentName", "teacherId", "score", "total", "levelBadge", "updatedAt"]
     },
     "Assignment": {
       "title": "Devoir ou exercice",
@@ -165,6 +222,7 @@
         "pollOptions": { "type": "array" },
         "pollVotes": { "type": "object" },
         "pollClosed": { "type": "boolean" },
+        "isAiGenerated": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -219,20 +277,128 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recipientId", "courseId", "actorId", "actorName", "kind", "title", "body", "isRead", "createdAt"]
+    },
+    "BillingPlan": {
+      "title": "Offre tarifaire",
+      "description": "Offre gratuite, par cours ou abonnement gérée par l'administration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "tier": { "type": "string", "enum": ["free", "course", "monthly", "quarterly", "annual"] },
+        "priceXaf": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "currency": { "type": "string", "enum": ["XAF"] },
+        "description": { "type": "string", "maxLength": 400 },
+        "features": { "type": "array" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "tier", "priceXaf", "currency", "description", "features", "courseId", "isActive", "createdAt", "updatedAt"]
+    },
+    "PromoCode": {
+      "title": "Code promotionnel",
+      "description": "Code de réduction en pourcentage validé à la commande.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "discountPercent": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "maxUses": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "usedCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "isActive": { "type": "boolean" },
+        "expiresLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "discountPercent", "maxUses", "usedCount", "isActive", "expiresLabel", "createdAt", "updatedAt"]
+    },
+    "PaymentTransaction": {
+      "title": "Transaction de paiement",
+      "description": "Suivi de paiement MTN MoMo, Orange Money ou carte bancaire.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "planId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "method": { "type": "string", "enum": ["mtn_momo", "orange_money", "card"] },
+        "originalAmountXaf": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "discountPercent": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "amountXaf": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "promoCode": { "type": "string", "maxLength": 32 },
+        "phoneOrRef": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studentId", "studentName", "planId", "planName", "courseId",
+        "method", "originalAmountXaf", "discountPercent", "amountXaf",
+        "promoCode", "phoneOrRef", "status", "adminNote", "createdAt", "updatedAt"
+      ]
+    },
+    "GamificationEntry": {
+      "title": "Profil de gamification & progression",
+      "description": "XP, niveau, série quotidienne, badges et temps d'étude sans données PII sensibles.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "xp": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "level": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "streakDays": { "type": "integer", "minimum": 0, "maximum": 3650 },
+        "badges": { "type": "array" },
+        "lastActiveDate": { "type": "string", "maxLength": 20 },
+        "studyMinutesTotal": { "type": "integer", "minimum": 0, "maximum": 500000 },
+        "weeklyGoalMinutes": { "type": "integer", "minimum": 30, "maximum": 2400 },
+        "weeklyMinutes": { "type": "integer", "minimum": 0, "maximum": 10080 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "courseId", "studentId", "studentName", "teacherId",
+        "xp", "level", "streakDays", "badges", "lastActiveDate",
+        "studyMinutesTotal", "weeklyGoalMinutes", "weeklyMinutes", "updatedAt"
+      ]
+    },
+    "FlashcardDeck": {
+      "title": "Paquet de flashcards IA",
+      "description": "Cartes mémoire recto/verso privées avec état de révision espacée.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "maxLength": 128 },
+        "courseTitle": { "type": "string", "maxLength": 140 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "lessonTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "cards": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "courseId", "courseTitle", "lessonId", "lessonTitle", "cards", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserPublicProfile" }, "description": "Profils publics." },
     "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "PII isolées." },
+    "/users/{userId}/flashcards/{deckId}": { "schema": { "$ref": "#/entities/FlashcardDeck" }, "description": "Paquets de flashcards privés." },
     "/teachers/{userId}": { "schema": { "$ref": "#/entities/TeacherRecord" }, "description": "Enseignants autorisés." },
     "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Cours interactifs." },
     "/courses/{courseId}/lessons/{lessonId}": { "schema": { "$ref": "#/entities/Lesson" }, "description": "Chapitres." },
     "/courses/{courseId}/enrollments/{studentId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Inscriptions." },
+    "/courses/{courseId}/levelTests/{studentId}": { "schema": { "$ref": "#/entities/LevelTestResult" }, "description": "Tests de niveau diagnostiques." },
+    "/courses/{courseId}/leaderboard/{studentId}": { "schema": { "$ref": "#/entities/GamificationEntry" }, "description": "Classement XP, badges et temps d'étude." },
     "/courses/{courseId}/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/Assignment" }, "description": "Devoirs." },
     "/courses/{courseId}/assignments/{assignmentId}/submissions/{submissionId}": { "schema": { "$ref": "#/entities/Submission" }, "description": "Remises et corrections." },
     "/courses/{courseId}/messages/{messageId}": { "schema": { "$ref": "#/entities/CourseMessage" }, "description": "Messages et sondages persistants." },
     "/courses/{courseId}/sessions/{sessionId}": { "schema": { "$ref": "#/entities/ScheduledSession" }, "description": "Séances planifiées Google Calendar." },
     "/courses/{courseId}/attendance/{sessionId}": { "schema": { "$ref": "#/entities/AttendanceSession" }, "description": "Feuilles d'appel et présence." },
-    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifications en direct." }
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifications en direct." },
+    "/billingPlans/{planId}": { "schema": { "$ref": "#/entities/BillingPlan" }, "description": "Offres tarifaires et abonnements." },
+    "/promoCodes/{codeId}": { "schema": { "$ref": "#/entities/PromoCode" }, "description": "Codes promo gérés par l'admin." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Transactions MTN MoMo, Orange Money et carte." }
   }
 }

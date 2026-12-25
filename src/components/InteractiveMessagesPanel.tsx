@@ -11,6 +11,7 @@ import {
   Pin,
   Plus,
   Send,
+  Sparkles,
   ThumbsUp,
   Trash2,
   X,
@@ -34,6 +35,9 @@ interface InteractiveMessagesPanelProps {
   onToggleAnswered: (messageId: string) => void;
   onVote: (messageId: string, optionId: string) => void;
   onClosePoll: (messageId: string) => void;
+  onAskAiReply?: (messageId: string, questionText: string) => void;
+  aiReplyingId?: string | null;
+  aiAutoReplyEnabled?: boolean;
   compact?: boolean;
 }
 
@@ -55,6 +59,9 @@ export function InteractiveMessagesPanel({
   onToggleAnswered,
   onVote,
   onClosePoll,
+  onAskAiReply,
+  aiReplyingId = null,
+  aiAutoReplyEnabled = false,
   compact = false,
 }: InteractiveMessagesPanelProps) {
   const isTeacher = effectiveRole === 'teacher';
@@ -121,6 +128,12 @@ export function InteractiveMessagesPanel({
           <span className="text-xs font-normal text-slate-500">
             · {connected ? `${messages.length} msg` : 'Connexion…'}
           </span>
+          {aiAutoReplyEnabled && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-100 text-violet-800 border border-violet-200">
+              <Sparkles className="w-3 h-3" />
+              Savoir IA actif
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl overflow-x-auto max-w-full">
@@ -206,12 +219,14 @@ export function InteractiveMessagesPanel({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
-                        msg.role === 'teacher'
-                          ? 'bg-blue-700 text-white'
-                          : 'bg-slate-200 text-slate-800'
+                        msg.isAiGenerated
+                          ? 'bg-violet-700 text-white'
+                          : msg.role === 'teacher'
+                            ? 'bg-blue-700 text-white'
+                            : 'bg-slate-200 text-slate-800'
                       }`}
                     >
-                      {getInitials(msg.senderName)}
+                      {msg.isAiGenerated ? <Sparkles className="w-4 h-4" /> : getInitials(msg.senderName)}
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -219,9 +234,16 @@ export function InteractiveMessagesPanel({
                           {msg.senderName}
                         </span>
                         <span className="text-slate-400" aria-hidden="true">·</span>
-                        <span className="text-slate-500">
-                          {msg.role === 'teacher' ? 'Enseignant' : 'Étudiant'}
-                        </span>
+                        {msg.isAiGenerated ? (
+                          <span className="font-medium text-violet-700 inline-flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" />
+                            Assistant Savoir IA
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">
+                            {msg.role === 'teacher' ? 'Enseignant' : 'Étudiant'}
+                          </span>
+                        )}
                         <span className="text-slate-400" aria-hidden="true">·</span>
                         <span className="text-slate-400 tabular-nums">
                           {formatShortTime(msg.createdAt)}
@@ -267,6 +289,21 @@ export function InteractiveMessagesPanel({
                     >
                       <CornerUpLeft className="w-3.5 h-3.5" />
                     </button>
+                    {msg.kind === 'question' && isTeacher && onAskAiReply && (
+                      <button
+                        type="button"
+                        disabled={aiReplyingId === msg.id}
+                        title="Répondre avec Savoir IA"
+                        aria-label="Répondre avec Savoir IA"
+                        onClick={() => onAskAiReply(msg.id, msg.text)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 disabled:opacity-50 min-h-[32px] cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {aiReplyingId === msg.id ? 'IA…' : 'Savoir IA'}
+                        </span>
+                      </button>
+                    )}
                     {msg.kind === 'question' && (isTeacher || msg.userId === userId) && (
                       <button
                         type="button"

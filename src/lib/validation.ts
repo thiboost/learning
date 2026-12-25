@@ -20,6 +20,11 @@ export const FIELD_LIMITS = {
   reasoningSteps: { min: 0, max: 4000 },
   attachmentUrl: { min: 0, max: 500 },
   teacherFeedback: { min: 0, max: 4000 },
+  fullName: { min: 2, max: 80 },
+  age: { min: 10, max: 120 },
+  whatsapp: { min: 6, max: 25, pattern: /^[+0-9\s\-()]+$/ },
+  jobTitle: { min: 0, max: 80 },
+  passwordMin: 6,
 } as const;
 
 export function truncateText(value: string, max: number): string {
@@ -47,6 +52,17 @@ export function sanitizeStringList(items: string[], maxItems: number, maxItemLen
 
 export function getCourseImageUrl(key: string): string {
   switch (key) {
+    case 'ai':
+      return '/src/assets/images/course_ai_1798204411841.jpg';
+    case 'editing':
+      return '/src/assets/images/course_editing_1798204411297.jpg';
+    case 'cyber':
+    case 'network':
+      return '/src/assets/images/course_cybersecurity_1798203902105.jpg';
+    case 'pentesting':
+      return '/src/assets/images/course_pentesting_1798203902214.jpg';
+    case 'coding':
+      return '/src/assets/images/course_coding_1798203902249.jpg';
     case 'math':
       return '/src/assets/images/course_math_geometry_1798159766529.jpg';
     case 'physics':

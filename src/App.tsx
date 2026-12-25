@@ -4,35 +4,67 @@ import {
   Calendar,
   ClipboardCheck,
   Home,
+  Layers,
   LogOut,
   Menu,
   MessageSquare,
+  Settings,
   Shield,
   Sparkles,
   Table2,
+  Trophy,
   UserCheck,
+  UserPlus,
   Video,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
 import { ThemeProvider } from './lib/ThemeContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SiteFooter } from './components/SiteFooter';
 import { OverviewView } from './components/OverviewView';
 import { CoursesView } from './components/CoursesView';
 import { VideoConferenceView } from './components/VideoConferenceView';
 import { SavoirIAPanel } from './components/SavoirIAPanel';
+import { FlashcardsView } from './components/FlashcardsView';
+import { GamificationView } from './components/GamificationView';
+import { BillingView } from './components/BillingView';
 import { CalendarScheduleView } from './components/CalendarScheduleView';
 import { MessagesView } from './components/MessagesView';
 import { AssignmentsView } from './components/AssignmentsView';
 import { GradebookView } from './components/GradebookView';
 import { AttendanceView } from './components/AttendanceView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { StudentRegistrationView } from './components/StudentRegistrationView';
+import { SettingsView } from './components/SettingsView';
+import { LevelTestModal } from './components/LevelTestModal';
+import { PatternLockPad } from './components/PatternLockPad';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { SaVoirLogo } from './components/SaVoirLogo';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
 import { fetchCourses, seedSampleCurriculum } from './lib/classroomService';
+import {
+  fetchMyEnrolledCourseIds,
+  fetchMyRegistration,
+} from './lib/registrationService';
+import {
+  clearPatternUnlockedInSession,
+  fetchMySecurityPattern,
+  isPatternUnlockedInSession,
+  markPatternUnlockedInSession,
+  verifyPatternSequence,
+} from './lib/securityPatternService';
+import { fetchMyLevelTest } from './lib/levelTestService';
 import { getInitials, getReadableError } from './lib/validation';
-import type { Course, NavTab, SpotlightLesson } from './types';
+import type {
+  Course,
+  NavTab,
+  SpotlightLesson,
+  StudentRegistration,
+  UserSecurityPattern,
+} from './types';
 
 interface NavItemDef {
   id: NavTab;
@@ -41,19 +73,25 @@ interface NavItemDef {
   Icon: React.FC<{ className?: string }>;
   teacherOnly?: boolean;
   adminOnly?: boolean;
+  studentOnly?: boolean;
 }
 
 const ALL_NAV_ITEMS: NavItemDef[] = [
   { id: 'overview', label: 'Aperçu', shortLabel: 'Aperçu', Icon: Home },
+  { id: 'registration', label: 'Mon inscription', shortLabel: 'Inscription', Icon: UserPlus, studentOnly: true },
   { id: 'courses', label: 'Cours', shortLabel: 'Cours', Icon: BookOpen },
   { id: 'video', label: 'Visio', shortLabel: 'Visio', Icon: Video },
   { id: 'ai', label: 'Savoir IA', shortLabel: 'IA', Icon: Sparkles },
+  { id: 'flashcards', label: 'Flashcards IA', shortLabel: 'Cartes', Icon: Layers },
+  { id: 'progress', label: 'Progression', shortLabel: 'XP', Icon: Trophy },
+  { id: 'billing', label: 'Offres & MoMo', shortLabel: 'Offres', Icon: Wallet },
   { id: 'assignments', label: 'Devoirs', shortLabel: 'Devoirs', Icon: ClipboardCheck },
   { id: 'messages', label: 'Messages', shortLabel: 'Chat', Icon: MessageSquare },
   { id: 'calendar', label: 'Calendrier', shortLabel: 'Agenda', Icon: Calendar },
   { id: 'gradebook', label: 'Notes', shortLabel: 'Notes', Icon: Table2 },
   { id: 'attendance', label: 'Présence', shortLabel: 'Appel', Icon: UserCheck, teacherOnly: true },
   { id: 'admin', label: 'Administration', shortLabel: 'Admin', Icon: Shield, adminOnly: true },
+  { id: 'settings', label: 'Paramètres', shortLabel: 'Réglages', Icon: Settings },
 ];
 
 const MOBILE_PRIMARY_IDS: NavTab[] = ['overview', 'courses', 'video', 'ai'];
@@ -85,12 +123,25 @@ function ClassroomShell() {
   const [appError, setAppError] = useState<string | null>(null);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
   const [pendingSpotlightLesson, setPendingSpotlightLesson] = useState<SpotlightLesson | null>(null);
+  const [registration, setRegistration] = useState<StudentRegistration | null>(null);
+  const [registrationLoaded, setRegistrationLoaded] = useState(false);
+  const [enrolledCourseIds, setEnrolledCourseIds] = useState<string[]>([]);
+  const [preselectedCourseId, setPreselectedCourseId] = useState<string | null>(null);
+  const [hasPromptedOnboarding, setHasPromptedOnboarding] = useState(false);
+  const [securityPattern, setSecurityPattern] = useState<UserSecurityPattern | null>(null);
+  const [securityLoaded, setSecurityLoaded] = useState(false);
+  const [patternUnlocked, setPatternUnlocked] = useState(true);
+  const [patternUnlockError, setPatternUnlockError] = useState<string | null>(null);
+  const [levelTestCourse, setLevelTestCourse] = useState<Course | null>(null);
+  const [pendingFlashcardLessonId, setPendingFlashcardLessonId] = useState<string | null>(null);
 
-  const displayName = profile?.displayName || user?.displayName || 'Participant';
+  const displayName = registration?.fullName || profile?.displayName || user?.displayName || 'Participant';
+  const effectiveIsAdmin = isAdmin && !previewAsStudent;
 
   const visibleNavItems = ALL_NAV_ITEMS.filter((item) => {
-    if (item.adminOnly && !isAdmin) return false;
+    if (item.adminOnly && !effectiveIsAdmin) return false;
     if (item.teacherOnly && effectiveRole !== 'teacher') return false;
+    if (item.studentOnly && isTeacherAccount && !previewAsStudent) return false;
     return true;
   });
 
@@ -118,20 +169,39 @@ function ClassroomShell() {
     if (effectiveRole !== 'teacher' && activeTab === 'attendance') {
       setActiveTab('overview');
     }
-    if (!isAdmin && activeTab === 'admin') {
+    if (!effectiveIsAdmin && activeTab === 'admin') {
       setActiveTab('overview');
     }
-  }, [effectiveRole, isAdmin, activeTab]);
+  }, [effectiveRole, effectiveIsAdmin, activeTab]);
 
   const loadCourses = useCallback(async () => {
     if (!user) {
       setCourses([]);
+      setEnrolledCourseIds([]);
+      setRegistration(null);
+      setRegistrationLoaded(false);
       return;
     }
     setAppError(null);
     try {
-      const list = await fetchCourses(user.uid, isTeacherAccount, isAdmin);
+      const [list, reg] = await Promise.all([
+        fetchCourses(user.uid, isTeacherAccount, isAdmin),
+        fetchMyRegistration(user.uid).catch(() => null),
+      ]);
       setCourses(list);
+      setRegistration(reg);
+      setRegistrationLoaded(true);
+
+      const enrolledIds = await fetchMyEnrolledCourseIds(user.uid, list);
+      // Merge with any saved selectedCourseIds that still exist in list
+      const merged = Array.from(
+        new Set([
+          ...enrolledIds,
+          ...(reg?.selectedCourseIds || []).filter((id) => list.some((c) => c.id === id)),
+        ])
+      );
+      setEnrolledCourseIds(merged);
+
       if (list.length > 0) {
         setSelectedCourseId((prev) => (prev && list.some((c) => c.id === prev) ? prev : list[0].id));
       }
@@ -146,9 +216,55 @@ function ClassroomShell() {
     }
   }, [authReady, user, loadCourses]);
 
-  // Apply pending invite once user & courses are loaded
+  // Load drawing pattern security settings for this signed-in user
   useEffect(() => {
-    if (!user || courses.length === 0) return;
+    if (!authReady || !user) {
+      setSecurityPattern(null);
+      setSecurityLoaded(false);
+      setPatternUnlocked(true);
+      return;
+    }
+    let cancelled = false;
+    fetchMySecurityPattern(user.uid)
+      .then((pat) => {
+        if (cancelled) return;
+        setSecurityPattern(pat);
+        if (pat?.patternEnabled && pat?.patternHash) {
+          setPatternUnlocked(isPatternUnlockedInSession(user.uid));
+        } else {
+          setPatternUnlocked(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPatternUnlocked(true);
+      })
+      .finally(() => {
+        if (!cancelled) setSecurityLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user]);
+
+  // First-time student onboarding: gently open Mon inscription if dossier missing
+  useEffect(() => {
+    if (
+      authReady &&
+      user &&
+      registrationLoaded &&
+      !isTeacherAccount &&
+      !isAdmin &&
+      !registration &&
+      !hasPromptedOnboarding
+    ) {
+      setHasPromptedOnboarding(true);
+      setActiveTab('registration');
+    }
+  }, [authReady, user, registrationLoaded, isTeacherAccount, isAdmin, registration, hasPromptedOnboarding]);
+
+  // Apply pending invite once user, courses & enrollments are loaded
+  useEffect(() => {
+    if (!user || !registrationLoaded || courses.length === 0) return;
     let raw: string | null = null;
     try {
       raw = window.sessionStorage.getItem(PENDING_INVITE_KEY);
@@ -163,6 +279,16 @@ function ClassroomShell() {
       const targetCourse = courses.find((c) => c.roomCode.toUpperCase() === code);
       window.sessionStorage.removeItem(PENDING_INVITE_KEY);
       if (targetCourse) {
+        const isEnrolled =
+          (isTeacherAccount && !previewAsStudent) || enrolledCourseIds.includes(targetCourse.id);
+        if (!isEnrolled) {
+          setPreselectedCourseId(targetCourse.id);
+          setActiveTab('registration');
+          setInviteNotice(
+            `Inscrivez-vous au cours « ${targetCourse.title} » pour rejoindre la séance.`
+          );
+          return;
+        }
         const targetTab: NavTab = parsed.mode === 'messages' ? 'messages' : 'video';
         setSelectedCourseId(targetCourse.id);
         setActiveTab(targetTab);
@@ -177,9 +303,24 @@ function ClassroomShell() {
     } catch {
       window.sessionStorage.removeItem(PENDING_INVITE_KEY);
     }
-  }, [user, courses]);
+  }, [user, registrationLoaded, courses, enrolledCourseIds, isTeacherAccount, previewAsStudent]);
 
-  const activeCourse = courses.find((c) => c.id === selectedCourseId) || courses[0] || null;
+  // Students only participate in courses they are enrolled in
+  const isStaffView = isTeacherAccount && !previewAsStudent;
+  const accessibleCourses = isStaffView
+    ? courses
+    : courses.filter((c) => enrolledCourseIds.includes(c.id));
+
+  const activeCourse =
+    accessibleCourses.find((c) => c.id === selectedCourseId) || accessibleCourses[0] || null;
+
+  const isCourseGatedTab =
+    activeTab === 'courses' ||
+    activeTab === 'video' ||
+    activeTab === 'messages' ||
+    activeTab === 'assignments' ||
+    activeTab === 'gradebook' ||
+    activeTab === 'calendar';
 
   const handleSeedSample = async () => {
     if (!user || !isTeacherAccount) return;
@@ -211,6 +352,12 @@ function ClassroomShell() {
     courseId: string,
     target: 'courses' | 'video' | 'messages' | 'assignments'
   ) => {
+    if (!isStaffView && !enrolledCourseIds.includes(courseId)) {
+      setPreselectedCourseId(courseId);
+      setActiveTab('registration');
+      setInviteNotice('Inscrivez-vous à ce cours pour y participer.');
+      return;
+    }
     setSelectedCourseId(courseId);
     setActiveTab(target);
   };
@@ -253,12 +400,53 @@ function ClassroomShell() {
           />
         </main>
 
-        <footer className="border-t border-slate-200 bg-white">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8 py-5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-            <SaVoirLogo size="sm" />
-            <span>Visioconférence · Calendrier · Documents · Messages interactifs</span>
+        <SiteFooter variant="public" />
+      </div>
+    );
+  }
+
+  const handleVerifyPatternUnlock = async (pattern: number[]) => {
+    if (!user || !securityPattern) return;
+    setPatternUnlockError(null);
+    const ok = await verifyPatternSequence(
+      pattern,
+      securityPattern.patternSalt,
+      securityPattern.patternHash
+    );
+    if (ok) {
+      markPatternUnlockedInSession(user.uid);
+      setPatternUnlocked(true);
+    } else {
+      setPatternUnlockError('Schéma incorrect. Réessayez.');
+    }
+  };
+
+  if (securityLoaded && securityPattern?.patternEnabled && securityPattern?.patternHash && !patternUnlocked) {
+    return (
+      <div className="min-h-screen bg-[#F4F6F9] dark:bg-slate-950 flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 space-y-5 text-center">
+          <div className="flex justify-center">
+            <SaVoirLogo size="md" />
           </div>
-        </footer>
+          <PatternLockPad
+            mode="verify"
+            title="Déverrouillez votre espace SaVoir"
+            subtitle={`Bonjour ${displayName}. Tracez votre schéma personnel pour continuer.`}
+            error={patternUnlockError}
+            onComplete={(pat) => void handleVerifyPatternUnlock(pat)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              clearPatternUnlockedInSession(user.uid);
+              void logout();
+            }}
+            className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Se déconnecter du compte Google
+          </button>
+        </div>
       </div>
     );
   }
@@ -310,7 +498,7 @@ function ClassroomShell() {
           </div>
 
           {/* Course switcher in sidebar */}
-          {courses.length > 0 && (
+          {accessibleCourses.length > 0 && (
             <div className="pt-5 mt-3 border-t border-slate-100 px-2 space-y-2">
               <p className="text-[11px] font-medium text-slate-400 px-1.5">Cours actif</p>
               <select
@@ -319,7 +507,7 @@ function ClassroomShell() {
                 onChange={(e) => setSelectedCourseId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-[#F4F6F9] px-3 py-2 text-xs font-medium text-slate-800"
               >
-                {courses.map((c) => (
+                {accessibleCourses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.subject} · {c.roomCode}
                   </option>
@@ -366,20 +554,29 @@ function ClassroomShell() {
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-900 truncate">{displayName}</p>
-                <p className="text-[11px] text-slate-500">
-                  {effectiveRole === 'teacher' ? 'Enseignant' : 'Étudiant'}
+                <p className="text-[11px] font-medium text-blue-700 dark:text-blue-400">
+                  {isAdmin && !previewAsStudent
+                    ? 'Espace Administration'
+                    : effectiveRole === 'teacher'
+                      ? 'Espace Enseignant'
+                      : 'Espace Étudiant'}
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              title="Déconnexion"
-              aria-label="Déconnexion"
-              onClick={() => void logout()}
-              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                title="Déconnexion"
+                aria-label="Déconnexion"
+                onClick={() => {
+                  clearPatternUnlockedInSession(user.uid);
+                  void logout();
+                }}
+                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </aside>
@@ -415,7 +612,10 @@ function ClassroomShell() {
             <button
               type="button"
               aria-label="Déconnexion"
-              onClick={() => void logout()}
+              onClick={() => {
+                clearPatternUnlockedInSession(user.uid);
+                void logout();
+              }}
               className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
             >
               <LogOut className="w-4 h-4" />
@@ -449,22 +649,77 @@ function ClassroomShell() {
               isAuthenticated={true}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
-              courses={courses}
+              isAdmin={effectiveIsAdmin}
+              courses={isStaffView ? courses : courses.filter((c) => c.isPublished)}
+              enrolledCourseIds={enrolledCourseIds}
+              isRegistered={Boolean(registration)}
               onNavigate={handleNavigate}
               onSelectCourseAndOpen={handleSelectCourseAndOpen}
               onLogin={() => void loginWithGoogle()}
               onSeedSample={handleSeedSample}
               seeding={seeding}
             />
+          ) : activeTab === 'registration' ? (
+            <StudentRegistrationView
+              userId={user.uid}
+              defaultDisplayName={displayName}
+              userEmail={user.email || ''}
+              existingRegistration={registration}
+              availableCourses={isStaffView ? courses : courses.filter((c) => c.isPublished)}
+              enrolledCourseIds={enrolledCourseIds}
+              preselectedCourseId={preselectedCourseId}
+              notice={inviteNotice}
+              onSaved={(reg, nextIds) => {
+                setRegistration(reg);
+                setEnrolledCourseIds(nextIds);
+                setPreselectedCourseId(null);
+                setInviteNotice(null);
+                if (nextIds.length > 0) {
+                  const firstId = nextIds[0];
+                  setSelectedCourseId(firstId);
+                  setActiveTab('courses');
+                  const targetCourse = courses.find((c) => c.id === firstId) || null;
+                  if (targetCourse && !isStaffView) {
+                    void fetchMyLevelTest(targetCourse.id, user.uid).then((existingTest) => {
+                      if (!existingTest) {
+                        setLevelTestCourse(targetCourse);
+                      }
+                    });
+                  }
+                }
+              }}
+              onGoToCourses={() => {
+                setInviteNotice(null);
+                setActiveTab('courses');
+              }}
+            />
+          ) : !isStaffView && isCourseGatedTab && accessibleCourses.length === 0 ? (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400 flex items-center justify-center mx-auto">
+                <UserPlus className="w-6 h-6" />
+              </div>
+              <h2 className="font-display text-xl font-semibold text-slate-900 dark:text-slate-100">
+                Choisissez vos cours pour participer
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                Les étudiants participent aux cours, visioconférences, discussions et devoirs en fonction de leurs inscriptions (Cybersécurité, Pentesting, Codage, etc.).
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('registration')}
+                className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold transition-colors"
+              >
+                {registration ? 'Modifier mes cours inscrits' : 'Compléter mon inscription'}
+              </button>
+            </div>
           ) : activeTab === 'courses' ? (
             <CoursesView
-              courses={courses}
+              courses={accessibleCourses}
               selectedCourseId={selectedCourseId}
               onSelectCourse={setSelectedCourseId}
               onCoursesChanged={loadCourses}
               onOpenVideoRoom={(code) => {
-                const match = courses.find((c) => c.roomCode === code);
+                const match = accessibleCourses.find((c) => c.roomCode === code);
                 if (match) setSelectedCourseId(match.id);
                 setActiveTab('video');
               }}
@@ -477,41 +732,75 @@ function ClassroomShell() {
                 setSelectedCourseId(courseId);
                 setActiveTab('assignments');
               }}
+              onStartLevelTest={(course) => setLevelTestCourse(course)}
+              onGenerateFlashcards={(course, lessonId) => {
+                setSelectedCourseId(course.id);
+                setPendingFlashcardLessonId(lessonId);
+                setActiveTab('flashcards');
+              }}
               onSeedSample={handleSeedSample}
               userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
               seeding={seeding}
             />
           ) : activeTab === 'video' ? (
             <VideoConferenceView
-              courses={courses}
+              courses={accessibleCourses}
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
               pendingSpotlightLesson={pendingSpotlightLesson}
               onSpotlightSent={() => setPendingSpotlightLesson(null)}
             />
           ) : activeTab === 'ai' ? (
             <SavoirIAPanel
-              courses={courses}
+              userId={user.uid}
+              courses={accessibleCourses}
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               effectiveRole={effectiveRole}
             />
+          ) : activeTab === 'flashcards' ? (
+            <FlashcardsView
+              userId={user.uid}
+              userName={displayName}
+              courses={accessibleCourses}
+              activeCourse={activeCourse}
+              onSelectCourse={setSelectedCourseId}
+              initialLessonId={pendingFlashcardLessonId}
+              onClearInitialLesson={() => setPendingFlashcardLessonId(null)}
+            />
+          ) : activeTab === 'progress' ? (
+            <GamificationView
+              userId={user.uid}
+              userName={displayName}
+              effectiveRole={effectiveRole}
+              isAdmin={effectiveIsAdmin}
+              courses={accessibleCourses}
+              activeCourse={activeCourse}
+              onSelectCourse={setSelectedCourseId}
+            />
+          ) : activeTab === 'billing' ? (
+            <BillingView
+              userId={user.uid}
+              userName={displayName}
+              isAdmin={effectiveIsAdmin}
+              courses={isStaffView ? courses : accessibleCourses}
+            />
           ) : activeTab === 'calendar' ? (
             <CalendarScheduleView
-              courses={courses}
+              courses={accessibleCourses}
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
               workspaceToken={meetAccessToken}
               onConnectWorkspace={connectGoogleMeetAuth}
               onClearToken={clearMeetAccessToken}
@@ -522,22 +811,23 @@ function ClassroomShell() {
             />
           ) : activeTab === 'messages' ? (
             <MessagesView
-              courses={courses}
+              courses={accessibleCourses}
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
+              onCoursesChanged={loadCourses}
               userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
             />
           ) : activeTab === 'gradebook' ? (
             <GradebookView
-              courses={courses}
+              courses={accessibleCourses}
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               userId={user.uid}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
             />
           ) : activeTab === 'attendance' && effectiveRole === 'teacher' ? (
             <AttendanceView
@@ -545,9 +835,9 @@ function ClassroomShell() {
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               userId={user.uid}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
             />
-          ) : activeTab === 'admin' && isAdmin ? (
+          ) : activeTab === 'admin' && effectiveIsAdmin ? (
             <AdminDashboardView
               adminUid={user.uid}
               adminName={displayName}
@@ -558,22 +848,48 @@ function ClassroomShell() {
                 setActiveTab(target);
               }}
             />
+          ) : activeTab === 'settings' ? (
+            <SettingsView
+              userId={user.uid}
+              userEmail={user.email || ''}
+              displayName={displayName}
+              effectiveRole={effectiveRole}
+              isAdmin={effectiveIsAdmin}
+              securityPattern={securityPattern}
+              onSecurityPatternChange={setSecurityPattern}
+              courses={isStaffView ? courses : accessibleCourses}
+              onRefreshCourses={loadCourses}
+              onSignOut={() => {
+                clearPatternUnlockedInSession(user.uid);
+                void logout();
+              }}
+            />
           ) : (
             <AssignmentsView
-              courses={courses}
+              courses={accessibleCourses}
               selectedCourseId={selectedCourseId}
               onSelectCourse={setSelectedCourseId}
               userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
-              isAdmin={isAdmin}
+              isAdmin={effectiveIsAdmin}
               workspaceToken={meetAccessToken}
               onConnectWorkspace={connectGoogleMeetAuth}
               onClearToken={clearMeetAccessToken}
             />
           )}
+          {activeTab !== 'video' && <SiteFooter variant="app" />}
         </main>
       </div>
+
+      {levelTestCourse && (
+        <LevelTestModal
+          course={levelTestCourse}
+          studentId={user.uid}
+          studentName={displayName}
+          onClose={() => setLevelTestCourse(null)}
+        />
+      )}
 
       {/* Quick floating Savoir IA trigger on desktop (hidden on ai/video tabs) */}
       {activeTab !== 'ai' && activeTab !== 'video' && (
@@ -680,11 +996,13 @@ function ClassroomShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        <AuthProvider>
-          <ClassroomShell />
-        </AuthProvider>
-      </ThemeProvider>
+      <LanguageProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <ClassroomShell />
+          </AuthProvider>
+        </ThemeProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

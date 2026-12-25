@@ -26,6 +26,11 @@ import {
   updateCoursePublishState,
 } from '../lib/classroomService';
 import { formatShortTime, getInitials, getReadableError } from '../lib/validation';
+import {
+  formatEmploymentStatus,
+  formatMaritalStatus,
+  formatWhatsappHref,
+} from '../lib/registrationService';
 import { InviteModal } from './InviteModal';
 import type {
   ActiveRoomSummary,
@@ -68,12 +73,12 @@ export function AdminDashboardView({
   // Create class form
   const [showNewClass, setShowNewClass] = useState(false);
   const [cTitle, setCTitle] = useState('');
-  const [cSubject, setCSubject] = useState('Mathématiques');
-  const [cLevel, setCLevel] = useState('Première');
+  const [cSubject, setCSubject] = useState('Intelligence Artificielle');
+  const [cLevel, setCLevel] = useState('Débutant');
   const [cRoom, setCRoom] = useState('');
   const [cSummary, setCSummary] = useState('');
-  const [cSim, setCSim] = useState<SimulationType>('quadratic');
-  const [cImage, setCImage] = useState<CourseImageKey>('math');
+  const [cSim, setCSim] = useState<SimulationType>('ai');
+  const [cImage, setCImage] = useState<CourseImageKey>('ai');
   const [cPublished, setCPublished] = useState(true);
 
   const loadUsers = useCallback(async () => {
@@ -455,6 +460,52 @@ export function AdminDashboardView({
                           {person.email || 'E-mail non renseigné'} · Inscrit le{' '}
                           {formatShortTime(person.createdAt)}
                         </p>
+                        {person.registration ? (
+                          <div className="mt-2 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                            <span>
+                              <strong className="font-medium text-slate-800">{person.registration.age} ans</strong> ·{' '}
+                              {formatMaritalStatus(person.registration.maritalStatus)}
+                            </span>
+                            {formatWhatsappHref(person.registration.whatsapp) ? (
+                              <a
+                                href={formatWhatsappHref(person.registration.whatsapp)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono text-emerald-700 hover:underline"
+                              >
+                                WhatsApp : {person.registration.whatsapp}
+                              </a>
+                            ) : (
+                              <span className="font-mono">WhatsApp : {person.registration.whatsapp}</span>
+                            )}
+                            <span>
+                              {formatEmploymentStatus(person.registration.employmentStatus)}
+                              {person.registration.jobTitle ? ` (${person.registration.jobTitle})` : ''}
+                            </span>
+                            <span>
+                              {person.registration.selectedCourseIds.length} cours choisi
+                              {person.registration.selectedCourseIds.length > 1 ? 's' : ''}
+                            </span>
+                            {person.registration.selectedDomains.length > 0 && (
+                              <span className="text-blue-700">
+                                {person.registration.selectedDomains.slice(0, 3).join(', ')}
+                                {person.registration.selectedDomains.length > 3 ? '…' : ''}
+                              </span>
+                            )}
+                            {person.registration.hasPassword && (
+                              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                                <Lock className="w-3 h-3" />
+                                Mot de passe défini
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          person.role === 'student' && (
+                            <p className="mt-1 text-[11px] text-amber-700">
+                              Dossier d’inscription non encore complété
+                            </p>
+                          )
+                        )}
                       </div>
                     </div>
 
@@ -586,8 +637,13 @@ export function AdminDashboardView({
                     onChange={(e) => setCSim(e.target.value as SimulationType)}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white text-slate-900"
                   >
+                    <option value="ai">Atelier IA &amp; Prompting</option>
+                    <option value="coding">Atelier Programmation sécurisée</option>
+                    <option value="editing">Atelier Montage vidéo</option>
+                    <option value="cyber">Atelier Cybersécurité</option>
+                    <option value="pentesting">Lab Pentesting OWASP</option>
                     <option value="quadratic">Courbe quadratique</option>
-                    <option value="circuit">Circuit & Loi d’Ohm</option>
+                    <option value="circuit">Circuit &amp; Loi d’Ohm</option>
                     <option value="steps">Atelier de synthèse</option>
                   </select>
                 </label>
@@ -598,10 +654,16 @@ export function AdminDashboardView({
                     onChange={(e) => setCImage(e.target.value as CourseImageKey)}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white text-slate-900"
                   >
+                    <option value="ai">Intelligence Artificielle</option>
+                    <option value="coding">Programmation</option>
+                    <option value="editing">Montage vidéo</option>
+                    <option value="cyber">Cybersécurité</option>
+                    <option value="pentesting">Pentesting</option>
+                    <option value="network">Réseaux &amp; Systèmes</option>
+                    <option value="studio">Studio</option>
                     <option value="math">Mathématiques</option>
                     <option value="physics">Physique</option>
                     <option value="literature">Lettres</option>
-                    <option value="studio">Studio</option>
                   </select>
                 </label>
               </div>
@@ -670,6 +732,16 @@ export function AdminDashboardView({
                         >
                           {course.isPublished ? 'Publiée' : 'Brouillon'}
                         </span>
+                        {course.isCommonCore && (
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-medium">
+                            {course.commonCoreGroup || 'Tronc commun'}
+                          </span>
+                        )}
+                        {course.aiAutoReplyEnabled && (
+                          <span className="px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[11px] font-medium">
+                            Savoir IA auto
+                          </span>
+                        )}
                         {room && room.inCallCount > 0 && (
                           <>
                             <span className="text-slate-400">·</span>

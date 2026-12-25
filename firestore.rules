@@ -70,6 +70,10 @@ service cloud.firestore {
       return isSignedIn() && isCourseExists(courseId) && getCourse(courseId).teacherId == request.auth.uid;
     }
 
+    function isEnrolledInCourse(courseId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/courses/$(courseId)/enrollments/$(request.auth.uid));
+    }
+
     function isAssignmentExists(courseId, assignmentId) {
       return exists(/databases/$(database)/documents/courses/$(courseId)/assignments/$(assignmentId));
     }
@@ -99,6 +103,63 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserRegistration(data) {
+      return data.keys().hasAll([
+          'fullName', 'age', 'maritalStatus', 'whatsapp', 'employmentStatus',
+          'jobTitle', 'selectedDomains', 'selectedCourseIds',
+          'passwordHash', 'passwordSalt', 'hasPassword', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'fullName', 'age', 'maritalStatus', 'whatsapp', 'employmentStatus',
+          'jobTitle', 'selectedDomains', 'selectedCourseIds',
+          'passwordHash', 'passwordSalt', 'hasPassword', 'updatedAt'
+        ])
+        && isValidString(data.fullName, 2, 80)
+        && data.age is int && data.age >= 10 && data.age <= 120
+        && (data.maritalStatus == 'celibataire' || data.maritalStatus == 'marie' || data.maritalStatus == 'divorce' || data.maritalStatus == 'veuf' || data.maritalStatus == 'autre')
+        && isValidString(data.whatsapp, 6, 25)
+        && data.whatsapp.matches('^[+0-9\\s\\-()]+$')
+        && (data.employmentStatus == 'en_emploi' || data.employmentStatus == 'sans_emploi' || data.employmentStatus == 'etudiant' || data.employmentStatus == 'independant')
+        && isValidString(data.jobTitle, 0, 80)
+        && isValidBoundedStringList(data.selectedDomains, 12)
+        && isValidBoundedStringList(data.selectedCourseIds, 50)
+        && isValidString(data.passwordHash, 0, 128)
+        && isValidString(data.passwordSalt, 0, 64)
+        && data.hasPassword is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSecurity(data) {
+      return data.keys().hasAll(['patternHash', 'patternSalt', 'hasPattern', 'patternEnabled', 'updatedAt'])
+        && data.keys().hasOnly(['patternHash', 'patternSalt', 'hasPattern', 'patternEnabled', 'updatedAt'])
+        && isValidString(data.patternHash, 0, 128)
+        && isValidString(data.patternSalt, 0, 64)
+        && data.hasPattern is bool
+        && data.patternEnabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLevelTest(data, courseId, studentId) {
+      return data.keys().hasAll([
+          'courseId', 'studentId', 'studentName', 'teacherId',
+          'score', 'total', 'levelBadge', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId', 'studentId', 'studentName', 'teacherId',
+          'score', 'total', 'levelBadge', 'updatedAt'
+        ])
+        && isValidId(data.courseId)
+        && data.courseId == courseId
+        && isValidId(data.studentId)
+        && data.studentId == studentId
+        && isValidString(data.studentName, 1, 80)
+        && isValidId(data.teacherId)
+        && data.score is int && data.score >= 0 && data.score <= data.total
+        && data.total is int && data.total >= 1 && data.total <= 20
+        && (data.levelBadge == 'debutant' || data.levelBadge == 'intermediaire' || data.levelBadge == 'avance')
+        && data.updatedAt is timestamp;
+    }
+
     function isValidTeacherRecord(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'grantedBy', 'createdAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'createdAt'])
@@ -119,6 +180,7 @@ service cloud.firestore {
           'title', 'subject', 'level', 'summary', 'roomCode',
           'simulationType', 'imageKey', 'teacherId', 'teacherName',
           'meetUri', 'meetCode',
+          'isCommonCore', 'commonCoreGroup', 'sharedRoomCode', 'aiAutoReplyEnabled',
           'isPublished', 'createdAt', 'updatedAt'
         ])
         && isValidString(data.title, 2, 120)
@@ -127,12 +189,16 @@ service cloud.firestore {
         && isValidString(data.summary, 4, 500)
         && isValidString(data.roomCode, 4, 20)
         && data.roomCode.matches('^[A-Z0-9\\-]+$')
-        && (data.simulationType == 'quadratic' || data.simulationType == 'circuit' || data.simulationType == 'steps')
-        && (data.imageKey == 'math' || data.imageKey == 'physics' || data.imageKey == 'literature' || data.imageKey == 'studio')
+        && (data.simulationType == 'quadratic' || data.simulationType == 'circuit' || data.simulationType == 'steps' || data.simulationType == 'cyber' || data.simulationType == 'pentesting' || data.simulationType == 'coding' || data.simulationType == 'ai' || data.simulationType == 'editing')
+        && (data.imageKey == 'math' || data.imageKey == 'physics' || data.imageKey == 'literature' || data.imageKey == 'studio' || data.imageKey == 'cyber' || data.imageKey == 'pentesting' || data.imageKey == 'coding' || data.imageKey == 'network' || data.imageKey == 'ai' || data.imageKey == 'editing')
         && isValidId(data.teacherId)
         && isValidString(data.teacherName, 1, 80)
         && (!('meetUri' in data) || isOptionalHttpsUrl(data.meetUri, 300))
         && (!('meetCode' in data) || isValidString(data.meetCode, 0, 40))
+        && (!('isCommonCore' in data) || data.isCommonCore is bool)
+        && (!('commonCoreGroup' in data) || isValidString(data.commonCoreGroup, 0, 80))
+        && (!('sharedRoomCode' in data) || (isValidString(data.sharedRoomCode, 0, 20) && (data.sharedRoomCode == '' || data.sharedRoomCode.matches('^[A-Z0-9\\-]+$'))))
+        && (!('aiAutoReplyEnabled' in data) || data.aiAutoReplyEnabled is bool)
         && data.isPublished is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -261,7 +327,7 @@ service cloud.firestore {
           'courseId', 'senderId', 'senderName', 'role', 'kind', 'text',
           'pinned', 'answered', 'replyToId', 'reactions',
           'pollQuestion', 'pollOptions', 'pollVotes', 'pollClosed',
-          'createdAt', 'updatedAt'
+          'isAiGenerated', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.courseId)
         && data.courseId == courseId
@@ -279,6 +345,7 @@ service cloud.firestore {
         && isValidBoundedStringList(data.pollOptions, 5)
         && data.pollVotes is map && data.pollVotes.size() <= 200
         && data.pollClosed is bool
+        && (!('isAiGenerated' in data) || data.isAiGenerated is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -347,6 +414,124 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBillingPlan(data) {
+      return data.keys().hasAll([
+          'name', 'tier', 'priceXaf', 'currency', 'description',
+          'features', 'courseId', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'tier', 'priceXaf', 'currency', 'description',
+          'features', 'courseId', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 100)
+        && (data.tier == 'free' || data.tier == 'course' || data.tier == 'monthly' || data.tier == 'quarterly' || data.tier == 'annual')
+        && data.priceXaf is int && data.priceXaf >= 0 && data.priceXaf <= 10000000
+        && data.currency == 'XAF'
+        && isValidString(data.description, 0, 400)
+        && isValidBoundedStringList(data.features, 8)
+        && isValidString(data.courseId, 0, 128)
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromoCode(data, codeId) {
+      return data.keys().hasAll([
+          'code', 'discountPercent', 'maxUses', 'usedCount',
+          'isActive', 'expiresLabel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'discountPercent', 'maxUses', 'usedCount',
+          'isActive', 'expiresLabel', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.code, 3, 32)
+        && data.code.matches('^[A-Z0-9_\\-]+$')
+        && data.code == codeId
+        && data.discountPercent is int && data.discountPercent >= 1 && data.discountPercent <= 100
+        && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 100000
+        && data.usedCount is int && data.usedCount >= 0 && data.usedCount <= 100000
+        && data.isActive is bool
+        && isValidString(data.expiresLabel, 0, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentTransaction(data) {
+      return data.keys().hasAll([
+          'studentId', 'studentName', 'planId', 'planName', 'courseId',
+          'method', 'originalAmountXaf', 'discountPercent', 'amountXaf',
+          'promoCode', 'phoneOrRef', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentId', 'studentName', 'planId', 'planName', 'courseId',
+          'method', 'originalAmountXaf', 'discountPercent', 'amountXaf',
+          'promoCode', 'phoneOrRef', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.studentId)
+        && isValidString(data.studentName, 1, 80)
+        && isValidId(data.planId)
+        && isValidString(data.planName, 1, 100)
+        && isValidString(data.courseId, 0, 128)
+        && (data.method == 'mtn_momo' || data.method == 'orange_money' || data.method == 'card')
+        && data.originalAmountXaf is int && data.originalAmountXaf >= 0 && data.originalAmountXaf <= 10000000
+        && data.discountPercent is int && data.discountPercent >= 0 && data.discountPercent <= 100
+        && data.amountXaf is int && data.amountXaf >= 0 && data.amountXaf <= 10000000
+        && isValidString(data.promoCode, 0, 32)
+        && isValidString(data.phoneOrRef, 3, 80)
+        && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected')
+        && isValidString(data.adminNote, 0, 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGamificationEntry(data, courseId, studentId) {
+      return data.keys().hasAll([
+          'courseId', 'studentId', 'studentName', 'teacherId',
+          'xp', 'level', 'streakDays', 'badges', 'lastActiveDate',
+          'studyMinutesTotal', 'weeklyGoalMinutes', 'weeklyMinutes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId', 'studentId', 'studentName', 'teacherId',
+          'xp', 'level', 'streakDays', 'badges', 'lastActiveDate',
+          'studyMinutesTotal', 'weeklyGoalMinutes', 'weeklyMinutes', 'updatedAt'
+        ])
+        && isValidId(data.courseId)
+        && data.courseId == courseId
+        && isValidId(data.studentId)
+        && data.studentId == studentId
+        && isValidString(data.studentName, 1, 80)
+        && isValidId(data.teacherId)
+        && data.xp is int && data.xp >= 0 && data.xp <= 1000000
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650
+        && isValidBoundedStringList(data.badges, 20)
+        && isValidString(data.lastActiveDate, 0, 20)
+        && data.studyMinutesTotal is int && data.studyMinutesTotal >= 0 && data.studyMinutesTotal <= 500000
+        && data.weeklyGoalMinutes is int && data.weeklyGoalMinutes >= 30 && data.weeklyGoalMinutes <= 2400
+        && data.weeklyMinutes is int && data.weeklyMinutes >= 0 && data.weeklyMinutes <= 10080
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFlashcardDeck(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'courseId', 'courseTitle', 'lessonId',
+          'lessonTitle', 'cards', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'courseId', 'courseTitle', 'lessonId',
+          'lessonTitle', 'cards', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isValidString(data.courseId, 0, 128)
+        && isValidString(data.courseTitle, 0, 140)
+        && isValidString(data.lessonId, 0, 128)
+        && isValidString(data.lessonTitle, 1, 140)
+        && data.cards is list && data.cards.size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // /users/{userId}
     // -------------------------------------------------------------------------
@@ -387,20 +572,53 @@ service cloud.firestore {
 
         allow create: if isVerifiedUser()
           && isValidId(userId)
-          && docId == 'info'
           && isOwner(userId)
-          && isValidUserPrivate(incoming())
+          && incoming().updatedAt == request.time
+          && (
+            (docId == 'info' && isValidUserPrivate(incoming()))
+            || (docId == 'registration' && isValidUserRegistration(incoming()))
+            || (docId == 'security' && isValidUserSecurity(incoming()))
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isOwner(userId)
+          && incoming().updatedAt == request.time
+          && (
+            (docId == 'info'
+              && isValidUserPrivate(incoming())
+              && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+            || (docId == 'registration'
+              && isValidUserRegistration(incoming()))
+            || (docId == 'security'
+              && isValidUserSecurity(incoming()))
+          );
+
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+      }
+
+      match /flashcards/{deckId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(deckId) && isOwner(userId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid && isOwner(userId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(deckId)
+          && isOwner(userId)
+          && isValidFlashcardDeck(incoming(), userId)
+          && incoming().createdAt == request.time
           && incoming().updatedAt == request.time;
 
         allow update: if isVerifiedUser()
           && isValidId(userId)
-          && docId == 'info'
+          && isValidId(deckId)
           && isOwner(userId)
-          && isValidUserPrivate(incoming())
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+          && isValidFlashcardDeck(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
 
-        allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(deckId) && isOwner(userId);
       }
     }
 
@@ -489,6 +707,7 @@ service cloud.firestore {
         && (isAdmin() || (existing().teacherId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'subject', 'level', 'summary', 'roomCode',
           'simulationType', 'imageKey', 'teacherName', 'meetUri', 'meetCode',
+          'isCommonCore', 'commonCoreGroup', 'sharedRoomCode', 'aiAutoReplyEnabled',
           'isPublished', 'updatedAt'
         ])));
 
@@ -575,15 +794,82 @@ service cloud.firestore {
           && (isOwner(studentId) || isAdmin());
       }
 
-      // Persistent interactive messages & polls
+      // Diagnostic level tests (visible to student owner, course teacher, and admin only)
+      match /levelTests/{studentId} {
+        allow get: if isSignedIn()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && (isOwner(studentId) || isCourseTeacher(courseId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && (resource.data.studentId == request.auth.uid || resource.data.teacherId == request.auth.uid || isAdmin());
+
+        allow create: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && isOwner(studentId)
+          && isValidLevelTest(incoming(), courseId, studentId)
+          && incoming().updatedAt == request.time
+          && isCourseExists(courseId)
+          && incoming().teacherId == getCourse(courseId).teacherId;
+
+        allow update: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && isOwner(studentId)
+          && isValidLevelTest(incoming(), courseId, studentId)
+          && incoming().courseId == existing().courseId
+          && incoming().studentId == existing().studentId
+          && incoming().teacherId == existing().teacherId
+          && incoming().updatedAt == request.time;
+
+        allow delete: if isAdmin() && isValidId(courseId) && isValidId(studentId);
+      }
+
+      // Gamification & study progress leaderboard (no PII)
+      match /leaderboard/{studentId} {
+        allow get: if isSignedIn()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && (isOwner(studentId) || isCourseTeacher(courseId) || isEnrolledInCourse(courseId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && resource.data.courseId == courseId
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId) || resource.data.studentId == request.auth.uid);
+
+        allow create: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && isOwner(studentId)
+          && isValidGamificationEntry(incoming(), courseId, studentId)
+          && incoming().updatedAt == request.time
+          && isCourseExists(courseId)
+          && incoming().teacherId == getCourse(courseId).teacherId;
+
+        allow update: if isVerifiedUser()
+          && isValidId(courseId)
+          && isValidId(studentId)
+          && isValidGamificationEntry(incoming(), courseId, studentId)
+          && incoming().courseId == existing().courseId
+          && incoming().studentId == existing().studentId
+          && incoming().teacherId == existing().teacherId
+          && incoming().updatedAt == request.time
+          && (isOwner(studentId) || isAdmin());
+
+        allow delete: if isAdmin() && isValidId(courseId) && isValidId(studentId);
+      }
+
+      // Persistent interactive messages & polls (restricted to enrolled students, course teacher, and admin)
       match /messages/{messageId} {
         allow get: if isSignedIn()
           && isValidId(courseId)
           && isValidId(messageId)
-          && existing().courseId == courseId;
+          && existing().courseId == courseId
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId));
 
         allow list: if isSignedIn()
-          && resource.data.courseId == courseId;
+          && resource.data.courseId == courseId
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId));
 
         allow create: if isVerifiedUser()
           && isValidId(courseId)
@@ -593,6 +879,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && isCourseExists(courseId)
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId))
           && (
             incoming().kind != 'announcement'
             || isAdmin()
@@ -632,15 +919,17 @@ service cloud.firestore {
           && (isAdmin() || isCourseTeacher(courseId) || existing().senderId == request.auth.uid);
       }
 
-      // Scheduled Google Calendar sessions
+      // Scheduled Google Calendar sessions (enrolled students, course teacher, admin only)
       match /sessions/{sessionId} {
         allow get: if isSignedIn()
           && isValidId(courseId)
           && isValidId(sessionId)
-          && existing().courseId == courseId;
+          && existing().courseId == courseId
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId));
 
         allow list: if isSignedIn()
-          && resource.data.courseId == courseId;
+          && resource.data.courseId == courseId
+          && (isAdmin() || isCourseTeacher(courseId) || isEnrolledInCourse(courseId));
 
         allow create: if isVerifiedUser()
           && isValidId(courseId)
@@ -814,6 +1103,83 @@ service cloud.firestore {
           allow delete: if isAdmin() && isValidId(courseId) && isValidId(assignmentId) && isValidId(submissionId);
         }
       }
+    }
+
+    // -------------------------------------------------------------------------
+    // /billingPlans/{planId}
+    // -------------------------------------------------------------------------
+    match /billingPlans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId) && (existing().isActive == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isActive == true || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(planId)
+        && isValidBillingPlan(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(planId)
+        && isValidBillingPlan(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /promoCodes/{codeId}
+    // -------------------------------------------------------------------------
+    match /promoCodes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId) && (existing().isActive == true || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(codeId)
+        && isValidPromoCode(incoming(), codeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(codeId)
+        && isValidPromoCode(incoming(), codeId)
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /payments/{paymentId}
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow get: if isSignedIn()
+        && isValidId(paymentId)
+        && (existing().studentId == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (resource.data.studentId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPaymentTransaction(incoming())
+        && incoming().studentId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && isValidPaymentTransaction(incoming())
+        && incoming().studentId == existing().studentId
+        && incoming().planId == existing().planId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(paymentId);
     }
   }
 }

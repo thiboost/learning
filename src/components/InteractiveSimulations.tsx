@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Code2, Film, Lock, RotateCcw, Shield, Sparkles, Terminal } from 'lucide-react';
 import type { SimulationType } from '../types';
 
 export function QuadraticSimulation() {
@@ -537,7 +537,596 @@ export function StepsSimulation() {
   );
 }
 
+export function CyberSecuritySimulation() {
+  const [candidate, setCandidate] = useState('SaVoir#Cyber2026!');
+
+  const length = candidate.length;
+  const hasLower = /[a-z]/.test(candidate);
+  const hasUpper = /[A-Z]/.test(candidate);
+  const hasDigit = /[0-9]/.test(candidate);
+  const hasSymbol = /[^a-zA-Z0-9]/.test(candidate);
+
+  const charset =
+    (hasLower ? 26 : 0) +
+    (hasUpper ? 26 : 0) +
+    (hasDigit ? 10 : 0) +
+    (hasSymbol ? 32 : 0);
+
+  const entropyBits = length > 0 && charset > 0 ? Math.round(length * Math.log2(charset)) : 0;
+  const score =
+    entropyBits >= 80
+      ? { label: 'Très fort', color: 'text-emerald-700 dark:text-emerald-400', bar: 'bg-emerald-600', pct: 100, crack: 'Plusieurs millions d’années' }
+      : entropyBits >= 60
+        ? { label: 'Solide', color: 'text-blue-700 dark:text-blue-400', bar: 'bg-blue-600', pct: 75, crack: 'Des siècles' }
+        : entropyBits >= 40
+          ? { label: 'Moyen', color: 'text-amber-700 dark:text-amber-400', bar: 'bg-amber-500', pct: 48, crack: 'Quelques jours à mois' }
+          : { label: 'Vulnérable', color: 'text-rose-700 dark:text-rose-400', bar: 'bg-rose-600', pct: 22, crack: 'Quelques secondes à heures' };
+
+  const checks = [
+    { ok: length >= 12, label: 'Longueur ≥ 12 caractères (recommandé : 14+)' },
+    { ok: hasLower && hasUpper, label: 'Mélange minuscules et majuscules' },
+    { ok: hasDigit, label: 'Présence de chiffres' },
+    { ok: hasSymbol, label: 'Caractères spéciaux (!@#$%...)' },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h4 className="text-sm font-semibold font-display text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+              <Shield className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+              Atelier Cybersécurité : Entropie & résistance au brute force
+            </h4>
+            <span className={`text-xs font-semibold ${score.color}`}>{score.label}</span>
+          </div>
+          <label className="block">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              Testez une phrase secrète fictive (analyse 100 % locale, rien n’est envoyé) :
+            </span>
+            <input
+              type="text"
+              value={candidate}
+              onChange={(e) => setCandidate(e.target.value)}
+              placeholder="Saisissez un mot de passe de test…"
+              className="mt-2 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
+            />
+          </label>
+
+          <div className="mt-4">
+            <div className="flex justify-between text-xs mb-1.5">
+              <span className="text-slate-600 dark:text-slate-400">Entropie estimée</span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">{entropyBits} bits</span>
+            </div>
+            <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${score.bar}`}
+                style={{ width: `${score.pct}%` }}
+              />
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+              Temps estimé face à une attaque brute force rapide :{' '}
+              <span className="font-medium text-slate-800 dark:text-slate-200">{score.crack}</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 text-xs text-slate-600 dark:text-slate-300 inline-flex items-center gap-2">
+          <Lock className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
+          <span>Bon réflexe défense : associez un mot de passe unique à la double authentification (MFA) et au hachage salé PBKDF2/Argon2.</span>
+        </div>
+      </div>
+
+      <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div className="space-y-2.5">
+          <h4 className="text-sm font-semibold font-display text-slate-900 dark:text-slate-100">
+            Critères de durcissement
+          </h4>
+          {checks.map((item) => (
+            <div
+              key={item.label}
+              className="flex items-start gap-2.5 text-xs py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-b-0"
+            >
+              {item.ok ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              )}
+              <span className={item.ok ? 'text-slate-800 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}>
+                {item.label}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setCandidate('Cyber!Fort#2026_Defense')}
+          className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Tester un exemple robuste
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const PENTEST_PHASES = [
+  {
+    id: 'scope',
+    title: '01. Autorisation & périmètre',
+    command: 'scope: app-sandbox.savoir.local (autorisation écrite signée)',
+    note: 'Vérifiez toujours les cibles incluses/exclues, les horaires de test et le contact d’urgence.',
+    remediation: 'Sans mandat écrit, tout test actif est illégal.',
+  },
+  {
+    id: 'recon',
+    title: '02. Reconnaissance & surface',
+    command: 'curl -I https://app-sandbox.savoir.local',
+    note: 'Analysez les en-têtes HTTP de sécurité (CSP, HSTS, X-Frame-Options) et cartographiez les routes.',
+    remediation: 'Masquer les versions serveur et activer Content-Security-Policy.',
+  },
+  {
+    id: 'owasp',
+    title: '03. Audit OWASP contrôlé',
+    command: 'check: contrôle d’accès (IDOR), validation entrées, CSRF',
+    note: 'Vérifiez qu’un utilisateur ne peut jamais lire ni modifier la ressource d’un autre compte.',
+    remediation: 'Appliquer des contrôles d’autorisation stricts côté serveur.',
+  },
+  {
+    id: 'report',
+    title: '04. Rapport & remédiation',
+    command: 'report: sévérité CVSS + correctif + contre-test',
+    note: 'Documentez la preuve de concept minimale, l’impact métier et la marche à suivre pour corriger.',
+    remediation: 'Re-tester chaque faille corrigée avant la clôture de l’audit.',
+  },
+];
+
+export function PentestingSimulation() {
+  const [checked, setChecked] = useState<string[]>(['scope']);
+  const [activePhase, setActivePhase] = useState(0);
+  const phase = PENTEST_PHASES[activePhase];
+
+  const toggleChecked = (id: string) => {
+    setChecked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-2.5">
+        <div className="flex items-center justify-between mb-1">
+          <h4 className="text-sm font-semibold font-display text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            Méthodologie Pentesting
+          </h4>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+            {checked.length}/{PENTEST_PHASES.length} validées
+          </span>
+        </div>
+        {PENTEST_PHASES.map((item, idx) => {
+          const isActive = idx === activePhase;
+          const isDone = checked.includes(item.id);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActivePhase(idx)}
+              className={`w-full text-left px-3.5 py-3 rounded-lg border transition-colors ${
+                isActive
+                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30 text-slate-900 dark:text-slate-100'
+                  : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold">{item.title}</span>
+                {isDone && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="lg:col-span-7 bg-slate-950 text-slate-100 border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between text-xs text-slate-400 font-mono">
+            <span>lab-ethique@savoir:~$</span>
+            <span>{phase.title}</span>
+          </div>
+          <div className="rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-3 font-mono text-xs text-emerald-400">
+            $ {phase.command}
+          </div>
+          <p className="text-sm text-slate-200 leading-relaxed">{phase.note}</p>
+          <p className="text-xs text-amber-300">
+            Mesure corrective : {phase.remediation}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
+          <button
+            type="button"
+            onClick={() => toggleChecked(phase.id)}
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
+              checked.includes(phase.id)
+                ? 'bg-emerald-600 text-white'
+                : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+            }`}
+          >
+            {checked.includes(phase.id) ? 'Étape validée' : 'Marquer cette étape comme maîtrisée'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActivePhase((i) => (i + 1) % PENTEST_PHASES.length)}
+            className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-600 text-white text-xs font-semibold"
+          >
+            Phase suivante
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CodingSimulation() {
+  const [selected, setSelected] = useState<'unsafe' | 'safe'>('unsafe');
+  const [testInput, setTestInput] = useState("' OR '1'='1");
+
+  const safeResult =
+    selected === 'safe'
+      ? `Requête paramétrée : SELECT id, name FROM users WHERE name = ?\nParamètre lié : ["${testInput}"] -> Traité comme simple texte (injection neutralisée).`
+      : `Concaténation dangereuse : SELECT id, name FROM users WHERE name = '${testInput}'\nRisque : la logique SQL peut être détournée par l’entrée utilisateur !`;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div className="space-y-3">
+          <h4 className="text-sm font-semibold font-display text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+            <Code2 className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+            Atelier Codage Sécurisé
+          </h4>
+          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+            Comparez l’exécution d’une requête SQL concaténée et d’une requête paramétrée face à une entrée suspecte.
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setSelected('unsafe')}
+              className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                selected === 'unsafe'
+                  ? 'border-rose-600 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Code vulnérable
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelected('safe')}
+              className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                selected === 'safe'
+                  ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              Code sécurisé
+            </button>
+          </div>
+
+          <label className="block pt-1">
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Entrée simulée</span>
+            <input
+              type="text"
+              value={testInput}
+              onChange={(e) => setTestInput(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="lg:col-span-7 bg-slate-950 text-slate-100 border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-3">
+        <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+          <span>analyse-statique.ts</span>
+          <span className={selected === 'safe' ? 'text-emerald-400' : 'text-rose-400'}>
+            {selected === 'safe' ? 'SÉCURISÉ' : 'ALERTE INJECTION'}
+          </span>
+        </div>
+        <pre className="rounded-lg bg-slate-900 border border-slate-800 p-4 text-xs font-mono whitespace-pre-wrap leading-relaxed text-slate-200">
+          {safeResult}
+        </pre>
+        <p className="text-xs text-slate-400">
+          Astuce dev : validez aussi la longueur et le type côté serveur avant tout accès à la base de données.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function AiPromptLabSimulation() {
+  const [role, setRole] = useState('Formateur expert en pédagogie');
+  const [task, setTask] = useState('Expliquer le principe du RAG avec une analogie simple');
+  const [format, setFormat] = useState<'bullets' | 'table' | 'quiz'>('bullets');
+  const [temperature, setTemperature] = useState(0.4);
+
+  const formatLabel =
+    format === 'bullets'
+      ? '3 points clairs avec exemple concret'
+      : format === 'table'
+        ? 'Tableau comparatif (Avantage / Limite)'
+        : 'Quiz rapide de 3 questions avec corrigé';
+
+  const qualityScore =
+    (role.trim().length >= 10 ? 35 : 15) +
+    (task.trim().length >= 15 ? 40 : 20) +
+    (temperature <= 0.7 ? 25 : 15);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold font-display text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400" />
+            Atelier IA : Constructeur de prompt structuré
+          </h4>
+          <span className="text-xs font-mono font-semibold text-violet-700 dark:text-violet-300">
+            Clarté {qualityScore}%
+          </span>
+        </div>
+
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Rôle attribué à l&apos;IA</span>
+          <input
+            type="text"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">Tâche précise</span>
+          <textarea
+            rows={2}
+            value={task}
+            onChange={(e) => setTask(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+          />
+        </label>
+
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'bullets' as const, label: 'Liste claire' },
+            { id: 'table' as const, label: 'Tableau' },
+            { id: 'quiz' as const, label: 'Quiz corrigé' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setFormat(opt.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                format === opt.id
+                  ? 'border-violet-600 bg-violet-50 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <label className="block">
+          <div className="flex justify-between text-xs mb-1">
+            <span className="font-medium text-slate-600 dark:text-slate-400">Température (précision ↔ créativité)</span>
+            <span className="font-mono text-slate-900 dark:text-slate-100">{temperature.toFixed(1)}</span>
+          </div>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.1"
+            value={temperature}
+            onChange={(e) => setTemperature(Number(e.target.value))}
+            className="w-full accent-violet-600"
+          />
+        </label>
+      </div>
+
+      <div className="lg:col-span-6 bg-slate-950 text-slate-100 border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-3">
+        <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+          <span>prompt-structure.txt</span>
+          <span>temp={temperature.toFixed(1)}</span>
+        </div>
+        <pre className="rounded-lg bg-slate-900 border border-slate-800 p-4 text-xs font-mono whitespace-pre-wrap leading-relaxed text-slate-200 flex-1">
+{`[RÔLE]\nAgis comme : ${role || '…'}\n\n[MISSION]\n${task || '…'}\n\n[FORMAT ATTENDU]\n${formatLabel}\n\n[GARDE-FOU]\nSi une information est incertaine, signale-le clairement sans inventer.`}
+        </pre>
+        <p className="text-xs text-slate-400">
+          {temperature <= 0.3
+            ? 'Réglage factuel : idéal pour le code, l’audit et les synthèses précises.'
+            : temperature <= 0.7
+              ? 'Réglage équilibré : parfait pour la pédagogie et la rédaction claire.'
+              : 'Réglage créatif : utile pour le brainstorming, à relire attentivement.'}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export function VideoEditingSimulation() {
+  const [cutType, setCutType] = useState<'hard' | 'jcut' | 'lcut'>('jcut');
+  const [fps, setFps] = useState<24 | 30 | 60>(30);
+  const [voiceDb, setVoiceDb] = useState(-6);
+  const [musicDb, setMusicDb] = useState(-22);
+
+  const audioBalanceOk = voiceDb - musicDb >= 12;
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="lg:col-span-7 bg-slate-950 text-slate-100 border border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-semibold font-display text-white inline-flex items-center gap-2">
+            <Film className="w-4 h-4 text-sky-400" />
+            Atelier Montage : Timeline &amp; mixage audio
+          </h4>
+          <span className="text-xs font-mono text-sky-300">{fps} fps · MP4 H.264</span>
+        </div>
+
+        {/* Visual tracks */}
+        <div className="space-y-2.5 bg-slate-900 rounded-xl p-4 border border-slate-800 font-mono text-[11px]">
+          <div className="flex items-center gap-2">
+            <span className="w-12 text-slate-400">V1</span>
+            <div className="flex-1 flex gap-1 h-8">
+              <div className="w-1/2 rounded-md bg-sky-600/80 border border-sky-400/50 flex items-center justify-center">
+                Plan A (Intro)
+              </div>
+              <div className="w-1/2 rounded-md bg-indigo-600/80 border border-indigo-400/50 flex items-center justify-center">
+                Plan B (Démo)
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="w-12 text-slate-400">A1</span>
+            <div className="flex-1 flex gap-1 h-7">
+              <div
+                className={`rounded-md bg-emerald-600/80 border border-emerald-400/50 flex items-center justify-center transition-all ${
+                  cutType === 'jcut' ? 'w-[38%]' : cutType === 'lcut' ? 'w-[62%]' : 'w-1/2'
+                }`}
+              >
+                Voix A
+              </div>
+              <div
+                className={`rounded-md bg-teal-600/80 border border-teal-400/50 flex items-center justify-center transition-all ${
+                  cutType === 'jcut' ? 'w-[62%]' : cutType === 'lcut' ? 'w-[38%]' : 'w-1/2'
+                }`}
+              >
+                Voix B
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="w-12 text-slate-400">A2</span>
+            <div className="flex-1 h-5 rounded-md bg-amber-600/50 border border-amber-400/40 flex items-center px-2 text-amber-100">
+              Musique de fond ({musicDb} dB)
+            </div>
+          </div>
+        </div>
+
+        <p className="text-xs text-slate-300 leading-relaxed">
+          {cutType === 'jcut'
+            ? 'J-cut : la voix du Plan B démarre avant l’image pour une transition fluide et naturelle.'
+            : cutType === 'lcut'
+              ? 'L-cut : l’audio du Plan A continue brièvement sur le Plan B pour accompagner la réaction.'
+              : 'Coupe franche (Hard cut) : changement simultané image + son pour un rythme nerveux.'}
+        </p>
+      </div>
+
+      <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between gap-4">
+        <div className="space-y-4">
+          <div>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1.5">
+              Type de transition
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['hard', 'jcut', 'lcut'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setCutType(t)}
+                  className={`py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
+                    cutType === t
+                      ? 'border-sky-600 bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {t === 'hard' ? 'Hard cut' : t === 'jcut' ? 'J-cut' : 'L-cut'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1.5">
+              Cadence d&apos;image
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([24, 30, 60] as const).map((val) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setFps(val)}
+                  className={`py-1.5 rounded-lg text-xs font-mono border cursor-pointer ${
+                    fps === val
+                      ? 'border-blue-600 bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-200'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {val} fps
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="block">
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-slate-600 dark:text-slate-400">Niveau voix</span>
+              <span className="font-mono text-slate-900 dark:text-slate-100">{voiceDb} dB</span>
+            </div>
+            <input
+              type="range"
+              min="-18"
+              max="0"
+              value={voiceDb}
+              onChange={(e) => setVoiceDb(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+          </label>
+
+          <label className="block">
+            <div className="flex justify-between text-xs mb-1">
+              <span className="text-slate-600 dark:text-slate-400">Niveau musique</span>
+              <span className="font-mono text-slate-900 dark:text-slate-100">{musicDb} dB</span>
+            </div>
+            <input
+              type="range"
+              min="-36"
+              max="-6"
+              value={musicDb}
+              onChange={(e) => setMusicDb(Number(e.target.value))}
+              className="w-full accent-amber-600"
+            />
+          </label>
+        </div>
+
+        <div
+          className={`rounded-lg px-3 py-2 text-xs font-medium flex items-center gap-2 ${
+            audioBalanceOk
+              ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+              : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+          }`}
+        >
+          {audioBalanceOk ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>
+            {audioBalanceOk
+              ? 'Mixage équilibré : la voix reste parfaitement intelligible.'
+              : 'Attention : baissez la musique pour détacher la voix (écart min. 12 dB).'}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CourseSimulation({ type }: { type: SimulationType }) {
+  if (type === 'ai') return <AiPromptLabSimulation />;
+  if (type === 'editing') return <VideoEditingSimulation />;
+  if (type === 'cyber') return <CyberSecuritySimulation />;
+  if (type === 'pentesting') return <PentestingSimulation />;
+  if (type === 'coding') return <CodingSimulation />;
   if (type === 'quadratic') return <QuadraticSimulation />;
   if (type === 'circuit') return <CircuitSimulation />;
   return <StepsSimulation />;

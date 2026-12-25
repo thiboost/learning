@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Send, Sparkles } from 'lucide-react';
+import { FileCode, FileText, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { ExportMenuButton } from './ExportMenuButton';
+import { exportAiMarkdown, exportAiPdf } from '../lib/exportService';
 import type { Course, UserRole } from '../types';
 
 interface AIMessage {
@@ -9,6 +11,7 @@ interface AIMessage {
 }
 
 interface SavoirIAPanelProps {
+  userId: string;
   courses: Course[];
   activeCourse: Course | null;
   onSelectCourse: (courseId: string) => void;
@@ -99,7 +102,12 @@ function renderInline(text: string): React.ReactNode {
   });
 }
 
+function getStorageKey(userId: string): string {
+  return `savoir_ai_history_${userId || 'anon'}`;
+}
+
 export function SavoirIAPanel({
+  userId,
   courses,
   activeCourse,
   onSelectCourse,
@@ -108,11 +116,38 @@ export function SavoirIAPanel({
   const isTeacher = effectiveRole === 'teacher';
   const suggestions = isTeacher ? TEACHER_PROMPTS : STUDENT_PROMPTS;
 
-  const [messages, setMessages] = useState<AIMessage[]>([]);
+  const [messages, setMessages] = useState<AIMessage[]>(() => {
+    try {
+      const raw = localStorage.getItem(getStorageKey(userId));
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as AIMessage[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(getStorageKey(userId));
+      const parsed = raw ? JSON.parse(raw) : [];
+      setMessages(Array.isArray(parsed) ? (parsed as AIMessage[]) : []);
+    } catch {
+      setMessages([]);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(getStorageKey(userId), JSON.stringify(messages.slice(-80)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages, userId]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -183,7 +218,7 @@ export function SavoirIAPanel({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Assistant pédagogique intelligent · {isTeacher ? 'Mode enseignant' : 'Mode étudiant'}
+            Assistant pédagogique intelligent · {isTeacher ? 'Mode enseignant' : 'Mode étudiant'} · Stocké localement sur cet appareil
           </p>
           <h2 className="text-2xl sm:text-3xl font-semibold font-display text-slate-900 dark:text-white tracking-tight mt-1 flex items-center gap-2.5">
             <span className="w-9 h-9 rounded-xl bg-blue-700 text-white flex items-center justify-center shrink-0">
@@ -209,17 +244,58 @@ export function SavoirIAPanel({
             </select>
           )}
           {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setMessages([]);
-                setError(null);
-              }}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Nouveau chat
-            </button>
+            <>
+              <ExportMenuButton
+                label="Exporter"
+                size="md"
+                options={[
+                  ...(messages.some((m) => m.role === 'assistant')
+                    ? [
+                        {
+                          label: 'Résumés IA (PDF)',
+                          hint: 'Réponses de Savoir IA uniquement',
+                          format: 'pdf' as const,
+                          onSelect: () => exportAiPdf(messages, activeCourse, true),
+                        },
+                        {
+                          label: 'Résumés IA (Markdown)',
+                          hint: 'Fichier .md des synthèses',
+                          format: 'md' as const,
+                          onSelect: () => exportAiMarkdown(messages, activeCourse, true),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: 'Conversation complète (PDF)',
+                    hint: 'Questions et réponses',
+                    format: 'pdf' as const,
+                    onSelect: () => exportAiPdf(messages, activeCourse, false),
+                  },
+                  {
+                    label: 'Conversation complète (Markdown)',
+                    hint: 'Fichier .md structuré',
+                    format: 'md' as const,
+                    onSelect: () => exportAiMarkdown(messages, activeCourse, false),
+                  },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages([]);
+                  setError(null);
+                  try {
+                    localStorage.removeItem(getStorageKey(userId));
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Effacer l&apos;historique
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -272,9 +348,33 @@ export function SavoirIAPanel({
                   }`}
                 >
                   {msg.role === 'assistant' && (
-                    <div className="text-[11px] font-medium text-blue-700 dark:text-blue-300 flex items-center gap-1 mb-1">
-                      <Sparkles className="w-3 h-3" />
-                      <span>Savoir IA</span>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="text-[11px] font-medium text-blue-700 dark:text-blue-300 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" />
+                        <span>Savoir IA</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Exporter cette réponse en PDF"
+                          aria-label="Exporter cette réponse en PDF"
+                          onClick={() => exportAiPdf([msg], activeCourse, true)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-white dark:hover:bg-slate-700/80 border border-transparent hover:border-slate-200 dark:hover:border-slate-600 cursor-pointer transition-colors"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Exporter cette réponse en Markdown"
+                          aria-label="Exporter cette réponse en Markdown"
+                          onClick={() => exportAiMarkdown([msg], activeCourse, true)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-white dark:hover:bg-slate-700/80 border border-transparent hover:border-slate-200 dark:hover:border-slate-600 cursor-pointer transition-colors"
+                        >
+                          <FileCode className="w-3 h-3" />
+                          <span>MD</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                   {msg.role === 'assistant' ? (

@@ -43,6 +43,7 @@ export async function createPersistedMessage(input: {
   kind: MessageKind;
   text: string;
   replyToId?: string | null;
+  isAiGenerated?: boolean;
   poll?: { question: string; options: string[] };
 }): Promise<string> {
   const id = makeId('msg');
@@ -68,6 +69,7 @@ export async function createPersistedMessage(input: {
       pinned: input.kind === 'announcement' && input.role === 'teacher',
       answered: false,
       replyToId: (input.replyToId || '').slice(0, 128),
+      ...(input.isAiGenerated ? { isAiGenerated: true } : {}),
       reactions: {},
       pollQuestion,
       pollOptions,

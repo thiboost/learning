@@ -195,16 +195,16 @@ async function startServer(): Promise<void> {
     const systemInstruction =
       userRole === 'teacher'
         ? [
-            'Tu es Savoir IA, l’assistant pédagogique intelligent de la plateforme éducative SaVoir.',
-            'Tu aides les enseignants francophones à préparer leurs cours, créer des exercices et devoirs en direct, générer des quiz QCM et rédiger des commentaires de correction bienveillants et précis.',
+            'Tu es Savoir IA, l’assistant pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
+            'Tu aides les enseignants francophones à préparer leurs cours, organiser leur programme ou tronc commun, créer des exercices et devoirs en direct, générer des quiz QCM et rédiger des commentaires de correction bienveillants et précis.',
             courseLine,
-            'Réponds toujours en français clair, structuré (listes courtes, étapes numérotées) et directement prêt à utiliser.',
+            'Réponds toujours en français clair, structuré (listes courtes, étapes numérotées) et directement prêt à utiliser. Rappelle toujours le cadre légal et éthique pour les exercices de sécurité.',
           ].join(' ')
         : [
-            'Tu es Savoir IA, le tuteur pédagogique intelligent de la plateforme éducative SaVoir.',
-            'Tu aides les étudiants francophones à comprendre leurs cours, réviser avec des quiz interactifs, débloquer leurs exercices avec des explications étape par étape et vérifier leur raisonnement.',
+            'Tu es Savoir IA, le tuteur pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
+            'Tu aides les étudiants francophones à comprendre leurs cours, réussir leur test de niveau, réviser avec des quiz interactifs et débloquer leurs exercices étape par étape.',
             courseLine,
-            'Sois patient, encourageant, clair et concis. Utilise des listes courtes et des exemples concrets. Ne mentionne jamais de clés API ni d’outils internes.',
+            'Sois patient, encourageant, clair et concis. Utilise des listes courtes et des exemples concrets défensifs ou éthiques uniquement. Ne mentionne jamais de clés API ni d’outils internes.',
           ].join(' ');
 
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
@@ -275,6 +275,132 @@ async function startServer(): Promise<void> {
       }
       res.status(500).json({
         error: 'Impossible de contacter Savoir IA pour le moment. Réessayez dans un instant.',
+      });
+    }
+  });
+
+  app.post('/api/ai/flashcards', async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'La clé API Gemini n’est pas configurée. Vérifiez le panneau Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      courseTitle?: unknown;
+      courseSubject?: unknown;
+      lessonTitle?: unknown;
+      lessonObjective?: unknown;
+      lessonContent?: unknown;
+      count?: unknown;
+    };
+
+    const courseTitle = clampString(body.courseTitle, 140);
+    const courseSubject = clampString(body.courseSubject, 80);
+    const lessonTitle = clampString(body.lessonTitle, 140);
+    const lessonObjective = clampString(body.lessonObjective, 300);
+    const lessonContent = clampString(body.lessonContent, 4000);
+    const rawCount = typeof body.count === 'number' ? Math.round(body.count) : 6;
+    const count = Math.min(Math.max(rawCount, 3), 10);
+
+    if (!lessonTitle && !lessonContent && !courseTitle) {
+      res.status(400).json({ error: 'Sélectionnez une leçon ou saisissez un contenu à transformer en cartes.' });
+      return;
+    }
+
+    const prompt = [
+      `Génère exactement ${count} flashcards (cartes mémoire recto/verso) en français clair et pédagogique pour préparer un examen.`,
+      courseTitle ? `Cours : ${courseTitle} (${courseSubject || 'Formation SaVoir'}).` : '',
+      lessonTitle ? `Leçon : ${lessonTitle}.` : '',
+      lessonObjective ? `Objectif : ${lessonObjective}.` : '',
+      lessonContent ? `Contenu source :\n${lessonContent}` : '',
+      'Chaque carte doit avoir un recto ("front" : question courte, terme clé ou mini-problème) et un verso ("back" : réponse précise, concise et mémorisable en moins de 3 phrases).',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    try {
+      const interaction = await geminiClient.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'Tu es Savoir IA. Tu génères des flashcards recto/verso de haute qualité pédagogique en français uniquement, structurées en JSON strict.',
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                front: { type: 'string', description: 'Question courte ou concept clé au recto.' },
+                back: { type: 'string', description: 'Réponse claire et concise au verso.' },
+              },
+              required: ['front', 'back'],
+            },
+          },
+        },
+      });
+
+      const rawJson = interaction.output_text?.trim() || '[]';
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawJson);
+      } catch {
+        res.status(502).json({ error: 'Format de flashcards invalide retourné par Savoir IA.' });
+        return;
+      }
+
+      if (!Array.isArray(parsed) || parsed.length === 0) {
+        res.status(502).json({ error: 'Aucune flashcard générée. Réessayez avec une autre leçon.' });
+        return;
+      }
+
+      const cards = parsed
+        .slice(0, 12)
+        .map((c, idx) => {
+          const item = (c || {}) as { front?: unknown; back?: unknown };
+          const front = clampString(item.front, 300);
+          const back = clampString(item.back, 600);
+          if (!front || !back) return null;
+          return {
+            id: `fc-${Date.now()}-${idx}`,
+            front,
+            back,
+            ease: 2.5,
+            intervalDays: 0,
+            repetitions: 0,
+            nextReviewAt: Date.now(),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      if (cards.length === 0) {
+        res.status(502).json({ error: 'Les cartes générées étaient vides. Veuillez réessayer.' });
+        return;
+      }
+
+      res.json({ cards });
+    } catch (err) {
+      console.error('Savoir IA flashcards error:', err);
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('403')) {
+        res.status(403).json({
+          error: 'Clé API Gemini invalide ou non autorisée. Vérifiez la configuration dans Settings > Secrets.',
+        });
+        return;
+      }
+      if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
+        res.status(429).json({
+          error: 'Limite de requêtes atteinte pour Savoir IA. Patientez quelques instants.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Impossible de générer les flashcards pour le moment. Réessayez.',
       });
     }
   });

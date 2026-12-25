@@ -8,8 +8,66 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
-export type SimulationType = 'quadratic' | 'circuit' | 'steps';
-export type CourseImageKey = 'math' | 'physics' | 'literature' | 'studio';
+export type SimulationType =
+  | 'quadratic'
+  | 'circuit'
+  | 'steps'
+  | 'cyber'
+  | 'pentesting'
+  | 'coding'
+  | 'ai'
+  | 'editing';
+
+export type CourseImageKey =
+  | 'math'
+  | 'physics'
+  | 'literature'
+  | 'studio'
+  | 'cyber'
+  | 'pentesting'
+  | 'coding'
+  | 'network'
+  | 'ai'
+  | 'editing';
+
+export type MaritalStatus = 'celibataire' | 'marie' | 'divorce' | 'veuf' | 'autre';
+export type EmploymentStatus = 'en_emploi' | 'sans_emploi' | 'etudiant' | 'independant';
+export type LevelBadge = 'debutant' | 'intermediaire' | 'avance';
+
+export interface StudentRegistration {
+  fullName: string;
+  age: number;
+  maritalStatus: MaritalStatus;
+  whatsapp: string;
+  employmentStatus: EmploymentStatus;
+  jobTitle: string;
+  selectedDomains: string[];
+  selectedCourseIds: string[];
+  passwordHash: string;
+  passwordSalt: string;
+  hasPassword: boolean;
+  updatedAt?: unknown;
+}
+
+export interface UserSecurityPattern {
+  patternHash: string;
+  patternSalt: string;
+  hasPattern: boolean;
+  patternEnabled: boolean;
+  updatedAt?: unknown;
+}
+
+export interface LevelTestResult {
+  id: string;
+  courseId: string;
+  studentId: string;
+  studentName: string;
+  teacherId: string;
+  score: number;
+  total: number;
+  levelBadge: LevelBadge;
+  updatedAt?: unknown;
+}
 
 export interface Course {
   id: string;
@@ -24,6 +82,10 @@ export interface Course {
   teacherName: string;
   meetUri?: string;
   meetCode?: string;
+  isCommonCore?: boolean;
+  commonCoreGroup?: string;
+  sharedRoomCode?: string;
+  aiAutoReplyEnabled?: boolean;
   isPublished: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -151,6 +213,7 @@ export interface ChatMessage {
   replyToId: string | null;
   reactions: Record<string, string[]>;
   poll: InteractivePoll | null;
+  isAiGenerated?: boolean;
   createdAt: number;
 }
 
@@ -251,6 +314,7 @@ export interface PersistedCourseMessage {
   pollOptions: string[];
   pollVotes: Record<string, number>;
   pollClosed: boolean;
+  isAiGenerated?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -258,6 +322,7 @@ export interface PersistedCourseMessage {
 export interface AdminUserEntry extends UserProfile {
   email: string;
   hasTeacherRecord: boolean;
+  registration?: StudentRegistration | null;
 }
 
 export interface SpotlightLesson {
@@ -276,14 +341,107 @@ export interface ActiveRoomSummary {
   activeLesson: SpotlightLesson | null;
 }
 
+export type BillingTier = 'free' | 'course' | 'monthly' | 'quarterly' | 'annual';
+export type PaymentMethod = 'mtn_momo' | 'orange_money' | 'card';
+export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface BillingPlan {
+  id: string;
+  name: string;
+  tier: BillingTier;
+  priceXaf: number;
+  currency: string;
+  description: string;
+  features: string[];
+  courseId: string;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  discountPercent: number;
+  maxUses: number;
+  usedCount: number;
+  isActive: boolean;
+  expiresLabel: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PaymentTransaction {
+  id: string;
+  studentId: string;
+  studentName: string;
+  planId: string;
+  planName: string;
+  courseId: string;
+  method: PaymentMethod;
+  originalAmountXaf: number;
+  discountPercent: number;
+  amountXaf: number;
+  promoCode: string;
+  phoneOrRef: string;
+  status: PaymentStatus;
+  adminNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GamificationEntry {
+  id: string;
+  courseId: string;
+  studentId: string;
+  studentName: string;
+  teacherId: string;
+  xp: number;
+  level: number;
+  streakDays: number;
+  badges: string[];
+  lastActiveDate: string;
+  studyMinutesTotal: number;
+  weeklyGoalMinutes: number;
+  weeklyMinutes: number;
+  updatedAt?: unknown;
+}
+
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  ease: number;
+  intervalDays: number;
+  repetitions: number;
+  nextReviewAt: number;
+}
+
+export interface FlashcardDeck {
+  id: string;
+  ownerId: string;
+  courseId: string;
+  courseTitle: string;
+  lessonId: string;
+  lessonTitle: string;
+  cards: FlashcardItem[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type NavTab =
   | 'overview'
+  | 'registration'
   | 'courses'
   | 'video'
   | 'ai'
+  | 'flashcards'
+  | 'progress'
+  | 'billing'
   | 'calendar'
   | 'messages'
   | 'assignments'
   | 'gradebook'
   | 'attendance'
-  | 'admin';
+  | 'admin'
+  | 'settings';

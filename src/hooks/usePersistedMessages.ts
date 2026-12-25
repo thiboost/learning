@@ -32,14 +32,27 @@ function toMillis(ts?: unknown): number {
 
 export function usePersistedMessages(options: {
   courseId: string | null;
+  courseTitle?: string;
+  courseSubject?: string;
+  aiAutoReplyEnabled?: boolean;
   userId: string;
   userName: string;
   role: UserRole;
   enabled: boolean;
 }) {
-  const { courseId, userId, userName, role, enabled } = options;
+  const {
+    courseId,
+    courseTitle = '',
+    courseSubject = '',
+    aiAutoReplyEnabled = false,
+    userId,
+    userName,
+    role,
+    enabled,
+  } = options;
   const [rawMessages, setRawMessages] = useState<PersistedCourseMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [aiReplyingId, setAiReplyingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!enabled || !courseId || !userId) {
@@ -94,6 +107,7 @@ export function usePersistedMessages(options: {
           pinned: m.pinned,
           answered: m.answered,
           replyToId: m.replyToId || null,
+          isAiGenerated: Boolean(m.isAiGenerated),
           reactions: m.reactions || {},
           poll:
             m.kind === 'poll'
@@ -109,6 +123,44 @@ export function usePersistedMessages(options: {
     [rawMessages]
   );
 
+  const replyWithAI = useCallback(
+    async (questionMessageId: string, questionText: string) => {
+      if (!courseId || !questionText.trim()) return;
+      setAiReplyingId(questionMessageId);
+      try {
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: `Réponds de façon claire, concise et pédagogique à cette question posée dans le fil de discussion du cours : « ${questionText.trim()} »`,
+            history: [],
+            role: 'student',
+            courseTitle,
+            courseSubject,
+          }),
+        });
+        const data = (await res.json()) as { reply?: string };
+        if (!res.ok || !data.reply) return;
+
+        await createPersistedMessage({
+          courseId,
+          senderId: userId,
+          senderName: 'Savoir IA',
+          role,
+          kind: 'text',
+          text: data.reply.slice(0, 780),
+          replyToId: questionMessageId,
+          isAiGenerated: true,
+        });
+      } catch (err) {
+        console.warn('Savoir IA reply skipped:', err);
+      } finally {
+        setAiReplyingId(null);
+      }
+    },
+    [courseId, courseTitle, courseSubject, userId, role]
+  );
+
   const sendMessage = useCallback(
     async (payload: {
       text: string;
@@ -118,7 +170,7 @@ export function usePersistedMessages(options: {
     }) => {
       if (!courseId) return;
       const kind = payload.kind || 'text';
-      await createPersistedMessage({
+      const createdId = await createPersistedMessage({
         courseId,
         senderId: userId,
         senderName: userName,
@@ -140,8 +192,12 @@ export function usePersistedMessages(options: {
           body: payload.text.slice(0, 180),
         });
       }
+
+      if (kind === 'question' && aiAutoReplyEnabled && createdId) {
+        void replyWithAI(createdId, payload.text);
+      }
     },
-    [courseId, userId, userName, role]
+    [courseId, userId, userName, role, aiAutoReplyEnabled, replyWithAI]
   );
 
   const react = useCallback(
@@ -197,7 +253,9 @@ export function usePersistedMessages(options: {
   return {
     messages,
     loading,
+    aiReplyingId,
     sendMessage,
+    replyWithAI,
     react,
     pin,
     toggleAnswered,

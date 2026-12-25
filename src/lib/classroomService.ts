@@ -81,16 +81,26 @@ export async function createCourse(input: {
   teacherId: string;
   teacherName: string;
   isPublished: boolean;
+  isCommonCore?: boolean;
+  commonCoreGroup?: string;
+  sharedRoomCode?: string;
+  aiAutoReplyEnabled?: boolean;
 }): Promise<string> {
   const id = makeId('crs');
   const path = `courses/${id}`;
   const roomCode = normalizeRoomCode(input.roomCode) || `SALLE-${Math.floor(100 + Math.random() * 899)}`;
 
-  const payload = {
-    title: truncateText(input.title, FIELD_LIMITS.courseTitle.max),
+  const cleanTitle = truncateText(input.title, FIELD_LIMITS.courseTitle.max);
+  const cleanSummary = truncateText(input.summary, FIELD_LIMITS.summary.max);
+  if (cleanTitle.length < 2 || cleanSummary.length < 4) {
+    throw new Error('Veuillez saisir un titre et un résumé valides.');
+  }
+
+  const payload: Record<string, unknown> = {
+    title: cleanTitle,
     subject: truncateText(input.subject, FIELD_LIMITS.subject.max),
     level: truncateText(input.level, FIELD_LIMITS.level.max),
-    summary: truncateText(input.summary, FIELD_LIMITS.summary.max),
+    summary: cleanSummary,
     roomCode: roomCode.length >= 4 ? roomCode : `CL-${roomCode}01`,
     simulationType: input.simulationType,
     imageKey: input.imageKey,
@@ -101,9 +111,10 @@ export async function createCourse(input: {
     updatedAt: serverTimestamp(),
   };
 
-  if (payload.title.length < 2 || payload.summary.length < 4) {
-    throw new Error('Veuillez saisir un titre et un résumé valides.');
-  }
+  if (typeof input.isCommonCore === 'boolean') payload.isCommonCore = input.isCommonCore;
+  if (input.commonCoreGroup) payload.commonCoreGroup = truncateText(input.commonCoreGroup, 80);
+  if (input.sharedRoomCode) payload.sharedRoomCode = normalizeRoomCode(input.sharedRoomCode).slice(0, 24);
+  if (typeof input.aiAutoReplyEnabled === 'boolean') payload.aiAutoReplyEnabled = input.aiAutoReplyEnabled;
 
   try {
     await setDoc(doc(db, 'courses', id), payload);
@@ -145,6 +156,37 @@ export async function updateCoursePublishState(
       isPublished,
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateCourseSettings(
+  courseId: string,
+  patch: Partial<
+    Pick<
+      Course,
+      'isCommonCore' | 'commonCoreGroup' | 'sharedRoomCode' | 'aiAutoReplyEnabled' | 'isPublished'
+    >
+  >
+): Promise<void> {
+  const path = `courses/${courseId}`;
+  const data: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (typeof patch.isCommonCore === 'boolean') data.isCommonCore = patch.isCommonCore;
+  if (typeof patch.commonCoreGroup === 'string') {
+    data.commonCoreGroup = truncateText(patch.commonCoreGroup, 80);
+  }
+  if (typeof patch.sharedRoomCode === 'string') {
+    data.sharedRoomCode = patch.sharedRoomCode ? normalizeRoomCode(patch.sharedRoomCode).slice(0, 24) : '';
+  }
+  if (typeof patch.aiAutoReplyEnabled === 'boolean') {
+    data.aiAutoReplyEnabled = patch.aiAutoReplyEnabled;
+  }
+  if (typeof patch.isPublished === 'boolean') {
+    data.isPublished = patch.isPublished;
+  }
+  try {
+    await updateDoc(doc(db, 'courses', courseId), data);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -461,24 +503,31 @@ export async function gradeSubmission(input: {
 }
 
 // -----------------------------------------------------------------------------
-// Explicit One-Shot Seed (<= 10 docs, triggered only by teacher button click)
+// Explicit One-Shot Seed (triggered only by teacher/admin button click)
 // -----------------------------------------------------------------------------
 export async function seedSampleCurriculum(teacherId: string, teacherName: string): Promise<void> {
   const safeTeacherName = truncateText(teacherName, FIELD_LIMITS.displayName.max);
   const batch = writeBatch(db);
 
-  const mathId = 'crs-maths-fonctions';
-  const physId = 'crs-physique-ohm';
-  const litId = 'crs-methodo-synthese';
+  const ai1Id = 'crs-ia-fondamentaux';
+  const ai2Id = 'crs-ia-agents-rag';
+  const prog1Id = 'crs-prog-web-ts';
+  const prog2Id = 'crs-prog-python-api';
+  const mont1Id = 'crs-montage-video';
+  const mont2Id = 'crs-montage-motion';
 
-  batch.set(doc(db, 'courses', mathId), {
-    title: 'Fonctions du second degré',
-    subject: 'Mathématiques',
-    level: 'Première',
-    summary: 'Étudier le signe du discriminant, le sommet de la parabole et résoudre des équations quadratiques à l’aide du simulateur graphique.',
-    roomCode: 'MATH-204',
-    simulationType: 'quadratic',
-    imageKey: 'math',
+  batch.set(doc(db, 'courses', ai1Id), {
+    title: 'IA Générative & Prompt Engineering',
+    subject: 'Intelligence Artificielle',
+    level: 'Débutant',
+    summary: 'Maîtriser les grands modèles de langage, structurer des prompts fiables, évaluer les sorties et éviter les hallucinations.',
+    roomCode: 'AI-101',
+    simulationType: 'ai',
+    imageKey: 'ai',
+    isCommonCore: true,
+    commonCoreGroup: 'Tronc commun IA & Prog',
+    sharedRoomCode: 'TC-TECH',
+    aiAutoReplyEnabled: true,
     teacherId,
     teacherName: safeTeacherName,
     isPublished: true,
@@ -486,14 +535,15 @@ export async function seedSampleCurriculum(teacherId: string, teacherName: strin
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'courses', physId), {
-    title: 'Circuits électriques & Loi d’Ohm',
-    subject: 'Physique-Chimie',
-    level: 'Seconde',
-    summary: 'Comprendre la relation U = R × I, mesurer la puissance dissipée et simuler l’impact de la résistance sur l’intensité.',
-    roomCode: 'PHYS-108',
-    simulationType: 'circuit',
-    imageKey: 'physics',
+  batch.set(doc(db, 'courses', ai2Id), {
+    title: 'Agents IA, Automatisation & RAG',
+    subject: 'Intelligence Artificielle',
+    level: 'Intermédiaire',
+    summary: 'Construire des assistants intelligents reliés à des documents réels, concevoir des workflows autonomes et mesurer la qualité.',
+    roomCode: 'AI-202',
+    simulationType: 'ai',
+    imageKey: 'ai',
+    aiAutoReplyEnabled: true,
     teacherId,
     teacherName: safeTeacherName,
     isPublished: true,
@@ -501,14 +551,18 @@ export async function seedSampleCurriculum(teacherId: string, teacherName: strin
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'courses', litId), {
-    title: 'Méthodologie de la synthèse',
-    subject: 'Français',
-    level: 'Terminale',
-    summary: 'Construire une problématique claire, structurer un plan argumenté et rédiger des transitions fluides pour l’épreuve écrite.',
-    roomCode: 'FRAN-302',
-    simulationType: 'steps',
-    imageKey: 'literature',
+  batch.set(doc(db, 'courses', prog1Id), {
+    title: 'Programmation Moderne : JavaScript & TypeScript',
+    subject: 'Programmation',
+    level: 'Débutant / Intermédiaire',
+    summary: 'Apprendre la logique algorithmique, les fonctions, les types stricts et le développement d’interfaces web interactives.',
+    roomCode: 'PROG-101',
+    simulationType: 'coding',
+    imageKey: 'coding',
+    isCommonCore: true,
+    commonCoreGroup: 'Tronc commun IA & Prog',
+    sharedRoomCode: 'TC-TECH',
+    aiAutoReplyEnabled: false,
     teacherId,
     teacherName: safeTeacherName,
     isPublished: true,
@@ -516,98 +570,141 @@ export async function seedSampleCurriculum(teacherId: string, teacherName: strin
     updatedAt: serverTimestamp(),
   });
 
-  // 3 starter lessons (1 per course)
-  batch.set(doc(db, 'courses', mathId, 'lessons', 'lsn-discriminant'), {
-    courseId: mathId,
+  batch.set(doc(db, 'courses', prog2Id), {
+    title: 'Python, APIs & Back-End Sécurisé',
+    subject: 'Programmation',
+    level: 'Intermédiaire',
+    summary: 'Développer des scripts d’automatisation, des API REST propres, valider les entrées utilisateur et protéger ses clés serveur.',
+    roomCode: 'PROG-204',
+    simulationType: 'coding',
+    imageKey: 'coding',
+    aiAutoReplyEnabled: false,
     teacherId,
-    title: 'Forme canonique et discriminant',
+    teacherName: safeTeacherName,
+    isPublished: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'courses', mont1Id), {
+    title: 'Montage Vidéo Professionnel & Storytelling',
+    subject: 'Montage vidéo',
+    level: 'Débutant',
+    summary: 'Organiser ses rushs, maîtriser la timeline, réussir les cuts (J-cut / L-cut), rythmer une histoire et exporter pour le web.',
+    roomCode: 'MONT-101',
+    simulationType: 'editing',
+    imageKey: 'editing',
+    aiAutoReplyEnabled: false,
+    teacherId,
+    teacherName: safeTeacherName,
+    isPublished: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'courses', mont2Id), {
+    title: 'Motion Design, Étalonnage & Mixage Audio',
+    subject: 'Montage vidéo',
+    level: 'Intermédiaire',
+    summary: 'Créer des animations typographiques dynamiques, harmoniser la colorimétrie et équilibrer voix, musique et effets sonores.',
+    roomCode: 'MONT-202',
+    simulationType: 'editing',
+    imageKey: 'editing',
+    aiAutoReplyEnabled: false,
+    teacherId,
+    teacherName: safeTeacherName,
+    isPublished: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  // 6 starter lessons (1 per course)
+  batch.set(doc(db, 'courses', ai1Id, 'lessons', 'lsn-prompt-struct'), {
+    courseId: ai1Id,
+    teacherId,
+    title: 'Anatomie d’un prompt efficace',
     orderIndex: 0,
-    objective: 'Déterminer le nombre de racines réelles selon le signe de Δ = b² - 4ac.',
-    content: 'Une fonction polynôme du second degré s’écrit f(x) = ax² + bx + c avec a ≠ 0. Son sommet a pour abscisse α = -b / (2a). Le discriminant Δ = b² - 4ac indique immédiatement si la courbe coupe l’axe des abscisses en deux points (Δ > 0), un point tangent (Δ = 0) ou aucun point réel (Δ < 0).',
-    quizQuestion: 'Combien de racines réelles possède f(x) = x² - 4x + 4 ?',
-    quizOptions: ['Aucune racine réelle', 'Une racine double (x = 2)', 'Deux racines distinctes'],
+    objective: 'Structurer une consigne claire avec rôle, contexte, format attendu et garde-fous.',
+    content: 'Un bon prompt précise 4 éléments : (1) le rôle attendu, (2) le contexte réel et l’audience, (3) la tâche exacte avec un exemple si possible, et (4) le format de sortie souhaité (liste, tableau, JSON). Vérifiez toujours les faits importants pour écarter les hallucinations.',
+    quizQuestion: 'Quel élément rend un prompt IA nettement plus fiable ?',
+    quizOptions: ['Écrire le moins de mots possible', 'Préciser le rôle, le contexte et le format de sortie', 'Éviter toute contrainte'],
     quizCorrectIndex: 1,
     isVisible: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'courses', physId, 'lessons', 'lsn-loi-ohm'), {
-    courseId: physId,
+  batch.set(doc(db, 'courses', ai2Id, 'lessons', 'lsn-rag-bases'), {
+    courseId: ai2Id,
     teacherId,
-    title: 'Tension, résistance et intensité',
+    title: 'Comprendre le RAG et les agents outils',
     orderIndex: 0,
-    objective: 'Calculer l’intensité I et la puissance P à partir de U et R.',
-    content: 'Dans un conducteur ohmique, la tension U (en Volts) est proportionnelle à l’intensité I (en Ampères) : U = R × I. Plus la résistance R (en Ohms) augmente à tension constante, plus le courant diminue. La puissance électrique dissipée vaut P = U × I (en Watts).',
-    quizQuestion: 'Pour U = 12 V et R = 24 Ω, quelle est l’intensité du courant ?',
-    quizOptions: ['0,5 A', '2 A', '288 A'],
+    objective: 'Expliquer comment connecter un modèle IA à des documents vérifiés et des actions ciblées.',
+    content: 'La génération augmentée par recherche (RAG) découpe vos documents en segments indexés. À chaque question, seuls les passages pertinents sont injectés dans le contexte du modèle. Résultat : des réponses traçables, actualisées et beaucoup moins sujettes aux inventions.',
+    quizQuestion: 'Quel est le principal bénéfice de la méthode RAG ?',
+    quizOptions: ['Supprimer les sources', 'Fonder les réponses sur des documents pertinents et vérifiables', 'Augmenter la taille des vidéos'],
+    quizCorrectIndex: 1,
+    isVisible: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'courses', prog1Id, 'lessons', 'lsn-ts-bases'), {
+    courseId: prog1Id,
+    teacherId,
+    title: 'Variables, fonctions & typage strict',
+    orderIndex: 0,
+    objective: 'Écrire des fonctions réutilisables et typées en TypeScript pour limiter les bugs.',
+    content: 'En TypeScript, déclarer les types d’entrée et de sortie d’une fonction agit comme un contrat clair. L’éditeur et le compilateur signalent immédiatement les erreurs de format avant même l’exécution du programme dans le navigateur.',
+    quizQuestion: 'Pourquoi utiliser TypeScript sur une application web ?',
+    quizOptions: ['Pour détecter des erreurs de type avant l’exécution', 'Pour remplacer le réseau Internet', 'Pour compresser automatiquement les vidéos'],
     quizCorrectIndex: 0,
     isVisible: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'courses', litId, 'lessons', 'lsn-problematique'), {
-    courseId: litId,
+  batch.set(doc(db, 'courses', prog2Id, 'lessons', 'lsn-api-validation'), {
+    courseId: prog2Id,
     teacherId,
-    title: 'Formuler une problématique précise',
+    title: 'Concevoir une API propre et sûre',
     orderIndex: 0,
-    objective: 'Passer d’un thème général à une question directrice nuancée.',
-    content: 'Une synthèse efficace évite le simple résumé de documents. Commencez par repérer les points de convergence et les tensions entre les textes du corpus, puis formulez une question ouverte qui invite à comparer les arguments en deux ou trois axes progressifs.',
-    quizQuestion: 'Quelle est la qualité principale d’une bonne problématique ?',
-    quizOptions: ['Se répondre par oui ou non', 'Reprendre le titre mot pour mot', 'Ouvrir un débat nuancé entre les documents'],
-    quizCorrectIndex: 2,
+    objective: 'Valider les entrées serveur et protéger les clés API hors du client.',
+    content: 'Ne stockez jamais une clé secrète dans le code front-end. Placez vos appels sensibles derrière une route serveur qui vérifie les paramètres, applique des limites de requêtes et renvoie des codes HTTP explicites (200, 400, 401, 404, 500).',
+    quizQuestion: 'Où doit toujours résider une clé API privée ?',
+    quizOptions: ['Dans un fichier JavaScript public du navigateur', 'Uniquement côté serveur dans une variable d’environnement', 'Dans un message de discussion'],
+    quizCorrectIndex: 1,
     isVisible: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  // 3 assignments (including 1 live assignment)
-  batch.set(doc(db, 'courses', mathId, 'assignments', 'asg-live-parabole'), {
-    courseId: mathId,
+  batch.set(doc(db, 'courses', mont1Id, 'lessons', 'lsn-rythme-cuts'), {
+    courseId: mont1Id,
     teacherId,
-    title: 'Devoir en live : Étude d’une parabole',
-    instructions: 'Répondez aux trois questions ci-dessous pendant la session chronométrée. Utilisez le simulateur de courbe si besoin pour vérifier vos résultats.',
-    kind: 'live',
-    status: 'live',
-    dueLabel: 'Session en direct',
-    durationMinutes: 15,
-    maxScore: 20,
-    questions: [
-      'Calculer le discriminant Δ de f(x) = 2x² - 8x + 6.',
-      'Donner les coordonnées du sommet S(α ; β).',
-      'Préciser les deux racines réelles x₁ et x₂.',
-    ],
+    title: 'Rythme, coupes invisibles & J-cut',
+    orderIndex: 0,
+    objective: 'Fluidifier un montage grâce au raccord dans le mouvement et aux transitions sonores.',
+    content: 'Un montage professionnel se remarque à peine : coupez dans l’action, variez les valeurs de plan (plan large, rapproché, détail) et utilisez les J-cuts (le son du plan suivant entre 0,5 à 1 seconde avant l’image) pour capter naturellement l’attention.',
+    quizQuestion: 'Qu’est-ce qu’un J-cut en montage vidéo ?',
+    quizOptions: ['Une suppression totale du son', 'L’audio du plan suivant qui démarre avant son image', 'Un export en basse définition'],
+    quizCorrectIndex: 1,
+    isVisible: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
 
-  batch.set(doc(db, 'courses', mathId, 'assignments', 'asg-ex-trajectoire'), {
-    courseId: mathId,
+  batch.set(doc(db, 'courses', mont2Id, 'lessons', 'lsn-etalonnage-audio'), {
+    courseId: mont2Id,
     teacherId,
-    title: 'Exercice : Trajectoire d’un projectile',
-    instructions: 'La hauteur d’un ballon lancé est modélisée par h(t) = -5t² + 10t + 2. Déterminez la hauteur maximale atteinte et détaillez chaque étape de votre raisonnement.',
-    kind: 'exercise',
-    status: 'open',
-    dueLabel: 'À rendre cette semaine',
-    durationMinutes: 30,
-    maxScore: 20,
-    questions: [],
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(doc(db, 'courses', physId, 'assignments', 'asg-ex-dimensionnement'), {
-    courseId: physId,
-    teacherId,
-    title: 'Exercice : Dimensionner une résistance',
-    instructions: 'Un montage fonctionne sous 9 V avec une intensité maximale souhaitée de 0,3 A. Calculez la résistance minimale à installer et la puissance dissipée.',
-    kind: 'exercise',
-    status: 'open',
-    dueLabel: 'Prochain cours',
-    durationMinutes: 20,
-    maxScore: 20,
-    questions: [],
+    title: 'Hiérarchie sonore & bases de l’étalonnage',
+    orderIndex: 0,
+    objective: 'Équilibrer la voix principale autour de -6 dB et corriger la balance des blancs.',
+    content: 'Une image moyenne passe mieux qu’un mauvais son. Commencez par nettoyer la voix (filtre passe-haut, compression légère), abaissez la musique sous le dialogue (-18 à -24 dB), puis réalisez d’abord la correction primaire (exposition, contraste, balance des blancs) avant le look créatif.',
+    quizQuestion: 'Quelle piste audio doit rester prioritaire dans un tutoriel vidéo ?',
+    quizOptions: ['La musique de fond à plein volume', 'La voix / narration claire et équilibrée', 'Les bruits de transition'],
+    quizCorrectIndex: 1,
+    isVisible: true,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });

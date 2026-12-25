@@ -3,17 +3,24 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  Compass,
   Eye,
   EyeOff,
+  GitMerge,
+  Layers,
   Plus,
   Radio,
+  Send,
+  Sparkles,
   Trash2,
   UserPlus,
   Video,
 } from 'lucide-react';
 import { ResilientImage } from './ResilientImage';
 import { CourseSimulation } from './InteractiveSimulations';
+import { ExportMenuButton } from './ExportMenuButton';
 import { InviteModal } from './InviteModal';
+import { exportCourseNotesMarkdown, exportCourseNotesPdf } from '../lib/exportService';
 import {
   createCourse,
   createLesson,
@@ -23,6 +30,8 @@ import {
   toggleLessonCompletion,
   updateCoursePublishState,
 } from '../lib/classroomService';
+import { createPersistedMessage } from '../lib/extendedService';
+import { recordStudyActivity } from '../lib/gamificationService';
 import { getCourseImageUrl, getReadableError } from '../lib/validation';
 import type {
   Course,
@@ -42,6 +51,8 @@ interface CoursesViewProps {
   onOpenVideoRoom: (roomCode: string) => void;
   onLeadLessonLive: (course: Course, lesson: SpotlightLesson) => void;
   onOpenAssignments: (courseId: string) => void;
+  onStartLevelTest?: (course: Course) => void;
+  onGenerateFlashcards?: (course: Course, lessonId: string) => void;
   onSeedSample: () => Promise<void>;
   userId: string;
   userName: string;
@@ -58,6 +69,8 @@ export function CoursesView({
   onOpenVideoRoom,
   onLeadLessonLive,
   onOpenAssignments,
+  onStartLevelTest,
+  onGenerateFlashcards,
   onSeedSample,
   userId,
   userName,
@@ -81,16 +94,20 @@ export function CoursesView({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [confirmDeleteCourse, setConfirmDeleteCourse] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // New course form
+  // New course form (prioritize IA, Programmation, Montage vidéo)
   const [cTitle, setCTitle] = useState('');
-  const [cSubject, setCSubject] = useState('Mathématiques');
-  const [cLevel, setCLevel] = useState('Première');
+  const [cSubject, setCSubject] = useState('Intelligence Artificielle');
+  const [cLevel, setCLevel] = useState('Débutant');
   const [cSummary, setCSummary] = useState('');
   const [cRoom, setCRoom] = useState('');
-  const [cSim, setCSim] = useState<SimulationType>('quadratic');
-  const [cImage, setCImage] = useState<CourseImageKey>('math');
+  const [cSim, setCSim] = useState<SimulationType>('ai');
+  const [cImage, setCImage] = useState<CourseImageKey>('ai');
+  const [cCommonCore, setCCommonCore] = useState(false);
+  const [cCommonGroup, setCCommonGroup] = useState('Tronc commun IA & Prog');
+  const [cAiAuto, setCAiAuto] = useState(true);
 
   // New lesson form
   const [lTitle, setLTitle] = useState('');
@@ -144,6 +161,7 @@ export function CoursesView({
     if (!activeCourse) return;
     setSaving(true);
     setError(null);
+    const wasCompleted = Boolean(enrollment?.completedLessonIds.includes(lessonId));
     try {
       const updated = await toggleLessonCompletion({
         courseId: activeCourse.id,
@@ -154,6 +172,16 @@ export function CoursesView({
         existing: enrollment,
       });
       setEnrollment(updated);
+      if (!wasCompleted && updated.completedLessonIds.includes(lessonId)) {
+        void recordStudyActivity({
+          course: activeCourse,
+          studentId: userId,
+          studentName: userName,
+          xpDelta: 30,
+          minutesDelta: 10,
+        });
+        setNotice('Chapitre terminé ! +30 XP ajoutés à votre progression.');
+      }
     } catch (err) {
       setError(getReadableError(err));
     } finally {
@@ -177,13 +205,46 @@ export function CoursesView({
         teacherId: userId,
         teacherName: userName,
         isPublished: true,
+        isCommonCore: cCommonCore,
+        commonCoreGroup: cCommonCore ? cCommonGroup : '',
+        sharedRoomCode: cCommonCore ? 'TC-TECH' : '',
+        aiAutoReplyEnabled: cAiAuto,
       });
       setCTitle('');
       setCSummary('');
       setCRoom('');
+      setCCommonCore(false);
       setShowNewCourse(false);
       await onCoursesChanged();
       onSelectCourse(newId);
+    } catch (err) {
+      setError(getReadableError(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendLessonToDiscussion = async () => {
+    if (!activeCourse || !activeLesson) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await createPersistedMessage({
+        courseId: activeCourse.id,
+        senderId: userId,
+        senderName: userName,
+        role: effectiveRole,
+        kind: 'announcement',
+        text: `📚 Leçon envoyée en direct : « ${activeLesson.title} »\nObjectif : ${activeLesson.objective}\n${activeLesson.content.slice(0, 420)}`,
+      });
+      onLeadLessonLive(activeCourse, {
+        id: activeLesson.id,
+        courseId: activeCourse.id,
+        title: activeLesson.title,
+        objective: activeLesson.objective,
+      });
+      setNotice(`La leçon « ${activeLesson.title} » a été partagée dans le fil de discussion et le direct.`);
     } catch (err) {
       setError(getReadableError(err));
     } finally {
@@ -332,8 +393,13 @@ export function CoursesView({
                   onChange={(e) => setCSim(e.target.value as SimulationType)}
                   className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 bg-white"
                 >
+                  <option value="ai">Atelier IA &amp; Prompting</option>
+                  <option value="coding">Atelier Programmation sécurisée</option>
+                  <option value="editing">Atelier Montage vidéo</option>
+                  <option value="cyber">Atelier Cybersécurité</option>
+                  <option value="pentesting">Lab Pentesting OWASP</option>
                   <option value="quadratic">Courbe quadratique (Maths)</option>
-                  <option value="circuit">Circuit & Loi d’Ohm (Physique)</option>
+                  <option value="circuit">Circuit &amp; Loi d’Ohm (Physique)</option>
                   <option value="steps">Atelier de synthèse (Lettres)</option>
                 </select>
               </label>
@@ -400,6 +466,11 @@ export function CoursesView({
           {error}
         </div>
       )}
+      {notice && (
+        <div className="p-3.5 text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg">
+          {notice}
+        </div>
+      )}
 
       {/* New course creation drawer */}
       {isTeacher && showNewCourse && (
@@ -459,8 +530,13 @@ export function CoursesView({
                 onChange={(e) => setCSim(e.target.value as SimulationType)}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 bg-white"
               >
+                <option value="ai">Atelier IA &amp; Prompting</option>
+                <option value="coding">Atelier Programmation sécurisée</option>
+                <option value="editing">Atelier Montage vidéo</option>
+                <option value="cyber">Atelier Cybersécurité</option>
+                <option value="pentesting">Lab Pentesting OWASP</option>
                 <option value="quadratic">Courbe quadratique</option>
-                <option value="circuit">Circuit & Loi d’Ohm</option>
+                <option value="circuit">Circuit &amp; Loi d’Ohm</option>
                 <option value="steps">Atelier de synthèse</option>
               </select>
             </label>
@@ -471,11 +547,45 @@ export function CoursesView({
                 onChange={(e) => setCImage(e.target.value as CourseImageKey)}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 bg-white"
               >
+                <option value="ai">Intelligence Artificielle</option>
+                <option value="coding">Programmation</option>
+                <option value="editing">Montage vidéo</option>
+                <option value="cyber">Cybersécurité</option>
+                <option value="pentesting">Pentesting</option>
+                <option value="network">Réseaux &amp; Systèmes</option>
+                <option value="studio">Studio</option>
                 <option value="math">Mathématiques</option>
                 <option value="physics">Physique</option>
                 <option value="literature">Lettres</option>
-                <option value="studio">Studio</option>
               </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cCommonCore}
+                onChange={(e) => setCCommonCore(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Inclure dans un tronc commun
+            </label>
+            {cCommonCore && (
+              <input
+                value={cCommonGroup}
+                onChange={(e) => setCCommonGroup(e.target.value)}
+                placeholder="Nom du tronc commun"
+                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900"
+              />
+            )}
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={cAiAuto}
+                onChange={(e) => setCAiAuto(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Réponses automatiques Savoir IA dans les discussions
             </label>
           </div>
           <label className="block text-xs font-medium text-slate-700">
@@ -536,6 +646,22 @@ export function CoursesView({
                 <p className="text-sm text-slate-600 mt-1.5 line-clamp-2 leading-relaxed">
                   {course.summary}
                 </p>
+                {(course.isCommonCore || course.aiAutoReplyEnabled) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-3 pt-2.5 border-t border-slate-100">
+                    {course.isCommonCore && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                        <GitMerge className="w-3 h-3" />
+                        {course.commonCoreGroup || 'Tronc commun'}
+                      </span>
+                    )}
+                    {course.aiAutoReplyEnabled && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-50 text-violet-700 border border-violet-200">
+                        <Sparkles className="w-3 h-3" />
+                        IA auto
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </button>
           );
@@ -568,6 +694,43 @@ export function CoursesView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <ExportMenuButton
+                label="Exporter le cours"
+                options={[
+                  {
+                    label: 'Notes du cours (PDF)',
+                    hint: 'Tous les chapitres',
+                    format: 'pdf',
+                    onSelect: () => exportCourseNotesPdf(activeCourse, lessons),
+                  },
+                  {
+                    label: 'Notes du cours (Markdown)',
+                    hint: 'Fichier .md structuré',
+                    format: 'md',
+                    onSelect: () => exportCourseNotesMarkdown(activeCourse, lessons),
+                  },
+                ]}
+              />
+              {!isTeacher && onStartLevelTest && (
+                <button
+                  type="button"
+                  onClick={() => onStartLevelTest(activeCourse)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Compass className="w-4 h-4" />
+                  Test de niveau
+                </button>
+              )}
+              {activeCourse.isCommonCore && activeCourse.sharedRoomCode && (
+                <button
+                  type="button"
+                  onClick={() => onOpenVideoRoom(activeCourse.sharedRoomCode!)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl hover:bg-indigo-100 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <GitMerge className="w-4 h-4" />
+                  Tronc commun
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setInviteOpen(true)}
@@ -803,23 +966,65 @@ export function CoursesView({
                         {activeLesson.title}
                       </h4>
                     </div>
-                    {isTeacher && activeCourse && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onLeadLessonLive(activeCourse, {
-                            id: activeLesson.id,
-                            courseId: activeCourse.id,
-                            title: activeLesson.title,
-                            objective: activeLesson.objective,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-800 whitespace-nowrap shrink-0"
-                      >
-                        <Radio className="w-3.5 h-3.5" />
-                        Diriger en direct
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeCourse && onGenerateFlashcards && (
+                        <button
+                          type="button"
+                          onClick={() => onGenerateFlashcards(activeCourse, activeLesson.id)}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          Flashcards IA
+                        </button>
+                      )}
+                      {activeCourse && (
+                        <ExportMenuButton
+                          label="Exporter la leçon"
+                          size="sm"
+                          options={[
+                            {
+                              label: 'Cette leçon (PDF)',
+                              format: 'pdf',
+                              onSelect: () => exportCourseNotesPdf(activeCourse, lessons, activeLesson),
+                            },
+                            {
+                              label: 'Cette leçon (Markdown)',
+                              format: 'md',
+                              onSelect: () =>
+                                exportCourseNotesMarkdown(activeCourse, lessons, activeLesson),
+                            },
+                          ]}
+                        />
+                      )}
+                      {isTeacher && activeCourse && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleSendLessonToDiscussion()}
+                            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            Envoyer dans la discussion
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onLeadLessonLive(activeCourse, {
+                                id: activeLesson.id,
+                                courseId: activeCourse.id,
+                                title: activeLesson.title,
+                                objective: activeLesson.objective,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-800 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <Radio className="w-3.5 h-3.5" />
+                            Diriger en direct
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <p className="text-[15px] text-slate-700 leading-7 whitespace-pre-line max-w-[68ch]">
