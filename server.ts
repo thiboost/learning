@@ -1,0 +1,903 @@
+import dotenv from 'dotenv';
+import express from 'express';
+import fs from 'fs';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocket, WebSocketServer } from 'ws';
+import { GoogleGenAI } from '@google/genai';
+
+dotenv.config();
+
+const geminiClient = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+});
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+type Participant = {
+  clientId: string;
+  userId: string;
+  name: string;
+  role: 'teacher' | 'student';
+  handRaised: boolean;
+  inCall: boolean;
+  audioMuted: boolean;
+  videoOff: boolean;
+  screenSharing: boolean;
+  joinedAt: number;
+};
+
+type PollOption = {
+  id: string;
+  text: string;
+  voterIds: string[];
+};
+
+type InteractivePoll = {
+  question: string;
+  options: PollOption[];
+  closed: boolean;
+};
+
+type MessageKind = 'text' | 'question' | 'announcement' | 'poll';
+
+type ChatMessage = {
+  id: string;
+  clientId: string;
+  userId: string;
+  senderName: string;
+  role: 'teacher' | 'student';
+  kind: MessageKind;
+  text: string;
+  pinned: boolean;
+  answered: boolean;
+  replyToId: string | null;
+  reactions: Record<string, string[]>;
+  poll: InteractivePoll | null;
+  createdAt: number;
+};
+
+type BoardPoint = { x: number; y: number };
+
+type BoardStroke = {
+  id: string;
+  color: string;
+  width: number;
+  points: BoardPoint[];
+  authorId: string;
+};
+
+type LiveResponseSummary = {
+  studentId: string;
+  studentName: string;
+  answeredCount: number;
+  totalQuestions: number;
+  submitted: boolean;
+  updatedAt: number;
+};
+
+type LiveSessionState = {
+  assignmentId: string;
+  title: string;
+  durationMinutes: number;
+  totalQuestions: number;
+  startedAt: number;
+  endsAt: number;
+  status: 'live' | 'ended';
+  responses: Record<string, LiveResponseSummary>;
+};
+
+type SpotlightLesson = {
+  id: string;
+  courseId: string;
+  title: string;
+  objective: string;
+};
+
+type RoomState = {
+  participants: Map<string, Participant>;
+  sockets: Map<string, WebSocket>;
+  chat: ChatMessage[];
+  strokes: BoardStroke[];
+  liveSession: LiveSessionState | null;
+  videoLocked: boolean;
+  activeLesson: SpotlightLesson | null;
+};
+
+const SAFE_ROOM_RE = /^[A-Z0-9-]{3,24}$/;
+const ALLOWED_REACTIONS = new Set(['like', 'check', 'question', 'applause']);
+const rooms = new Map<string, RoomState>();
+
+function getOrCreateRoom(roomCode: string): RoomState {
+  let room = rooms.get(roomCode);
+  if (!room) {
+    room = {
+      participants: new Map(),
+      sockets: new Map(),
+      chat: [],
+      strokes: [],
+      liveSession: null,
+      videoLocked: false,
+      activeLesson: null,
+    };
+    rooms.set(roomCode, room);
+  }
+  return room;
+}
+
+function safeSend(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcast(room: RoomState, payload: unknown, excludeClientId?: string): void {
+  const encoded = JSON.stringify(payload);
+  for (const [cid, sock] of room.sockets.entries()) {
+    if (cid !== excludeClientId && sock.readyState === WebSocket.OPEN) {
+      sock.send(encoded);
+    }
+  }
+}
+
+function clampString(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, maxLen);
+}
+
+function sanitizeRoomCode(raw: unknown): string | null {
+  const cleaned = clampString(raw, 24).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (!SAFE_ROOM_RE.test(cleaned)) return null;
+  return cleaned;
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.use(express.json({ limit: '256kb' }));
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, rooms: rooms.size });
+  });
+
+  app.post('/api/ai/chat', async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error:
+          'La clé API Gemini n’est pas configurée. Vérifiez le panneau Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      message?: unknown;
+      history?: unknown;
+      role?: unknown;
+      courseTitle?: unknown;
+      courseSubject?: unknown;
+    };
+
+    const userMessage = clampString(body.message, 2500);
+    if (!userMessage) {
+      res.status(400).json({ error: 'Veuillez écrire une question ou une consigne.' });
+      return;
+    }
+
+    const userRole = body.role === 'teacher' ? 'teacher' : 'student';
+    const courseTitle = clampString(body.courseTitle, 140);
+    const courseSubject = clampString(body.courseSubject, 100);
+    const courseLine = courseTitle
+      ? `Cours actif : « ${courseTitle} »${courseSubject ? ` (${courseSubject})` : ''}.`
+      : 'Aucun cours sélectionné pour le moment.';
+
+    const systemInstruction =
+      userRole === 'teacher'
+        ? [
+            'Tu es Savoir IA, l’assistant pédagogique intelligent de la plateforme éducative SaVoir.',
+            'Tu aides les enseignants francophones à préparer leurs cours, créer des exercices et devoirs en direct, générer des quiz QCM et rédiger des commentaires de correction bienveillants et précis.',
+            courseLine,
+            'Réponds toujours en français clair, structuré (listes courtes, étapes numérotées) et directement prêt à utiliser.',
+          ].join(' ')
+        : [
+            'Tu es Savoir IA, le tuteur pédagogique intelligent de la plateforme éducative SaVoir.',
+            'Tu aides les étudiants francophones à comprendre leurs cours, réviser avec des quiz interactifs, débloquer leurs exercices avec des explications étape par étape et vérifier leur raisonnement.',
+            courseLine,
+            'Sois patient, encourageant, clair et concis. Utilise des listes courtes et des exemples concrets. Ne mentionne jamais de clés API ni d’outils internes.',
+          ].join(' ');
+
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
+    const inputTurns: Array<
+      | { type: 'user_input'; content: Array<{ type: 'text'; text: string }> }
+      | { type: 'model_output'; content: Array<{ type: 'text'; text: string }> }
+    > = [];
+
+    for (const turn of rawHistory) {
+      if (!turn || typeof turn !== 'object') continue;
+      const t = turn as { role?: unknown; text?: unknown };
+      const text = clampString(t.text, 2500);
+      if (!text) continue;
+      if (t.role === 'user') {
+        inputTurns.push({ type: 'user_input', content: [{ type: 'text', text }] });
+      } else if (t.role === 'assistant') {
+        inputTurns.push({ type: 'model_output', content: [{ type: 'text', text }] });
+      }
+    }
+
+    inputTurns.push({
+      type: 'user_input',
+      content: [{ type: 'text', text: userMessage }],
+    });
+
+    try {
+      const interaction = await geminiClient.interactions.create({
+        model: 'gemini-helium',
+        input: inputTurns,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+
+      let reply = interaction.output_text?.trim() || '';
+      if (!reply && Array.isArray(interaction.steps)) {
+        reply = interaction.steps
+          .filter((s) => s.type === 'model_output')
+          .flatMap((s) => s.content || [])
+          .filter((c): c is { type: 'text'; text: string } => c.type === 'text' && typeof c.text === 'string')
+          .map((c) => c.text)
+          .join('\n')
+          .trim();
+      }
+
+      if (!reply) {
+        res.status(502).json({ error: 'Savoir IA n’a pas retourné de réponse. Veuillez réessayer.' });
+        return;
+      }
+
+      res.json({ reply });
+    } catch (err) {
+      console.error('Savoir IA error:', err);
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('403')) {
+        res.status(403).json({
+          error:
+            'Clé API Gemini invalide ou non autorisée. Vérifiez la configuration dans Settings > Secrets.',
+        });
+        return;
+      }
+      if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
+        res.status(429).json({
+          error:
+            'Limite de requêtes atteinte pour Savoir IA. Patientez quelques instants ou vérifiez votre forfait API.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Impossible de contacter Savoir IA pour le moment. Réessayez dans un instant.',
+      });
+    }
+  });
+
+  app.get('/api/rooms/active', (_req, res) => {
+    const active = Array.from(rooms.entries())
+      .filter(([, r]) => r.participants.size > 0 || r.activeLesson !== null || r.videoLocked)
+      .map(([roomCode, r]) => {
+        const list = Array.from(r.participants.values());
+        return {
+          roomCode,
+          participantCount: list.length,
+          inCallCount: list.filter((p) => p.inCall).length,
+          raisedHandsCount: list.filter((p) => p.handRaised).length,
+          videoLocked: r.videoLocked,
+          activeLesson: r.activeLesson,
+        };
+      });
+    res.json({ rooms: active });
+  });
+
+  app.get('/api/rooms/:roomCode/state', (req, res) => {
+    const code = sanitizeRoomCode(req.params.roomCode);
+    if (!code) {
+      res.status(400).json({ error: 'Code de salle invalide.' });
+      return;
+    }
+    const room = rooms.get(code);
+    if (!room) {
+      res.json({
+        roomCode: code,
+        participantCount: 0,
+        inCallCount: 0,
+        videoLocked: false,
+        activeLesson: null,
+        liveSession: null,
+      });
+      return;
+    }
+    res.json({
+      roomCode: code,
+      participantCount: room.participants.size,
+      inCallCount: Array.from(room.participants.values()).filter((p) => p.inCall).length,
+      videoLocked: room.videoLocked,
+      activeLesson: room.activeLesson,
+      liveSession: room.liveSession,
+    });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
+
+  wss.on('connection', (ws) => {
+    let activeRoomCode: string | null = null;
+    let activeClientId: string | null = null;
+
+    ws.on('message', (raw) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = typeof msg.type === 'string' ? msg.type : '';
+
+      if (type === 'room:join') {
+        const roomCode = sanitizeRoomCode(msg.roomCode);
+        const clientId = clampString(msg.clientId, 80);
+        const userId = clampString(msg.userId, 128);
+        const name = clampString(msg.name, 80) || 'Participant';
+        const role = msg.role === 'teacher' ? 'teacher' : 'student';
+
+        if (!roomCode || !clientId || !userId) {
+          safeSend(ws, { type: 'error', message: 'Paramètres de salle invalides.' });
+          return;
+        }
+
+        if (activeRoomCode && activeClientId) {
+          const prev = rooms.get(activeRoomCode);
+          if (prev) {
+            prev.participants.delete(activeClientId);
+            prev.sockets.delete(activeClientId);
+            broadcast(prev, { type: 'participant:left', clientId: activeClientId });
+          }
+        }
+
+        activeRoomCode = roomCode;
+        activeClientId = clientId;
+
+        const room = getOrCreateRoom(roomCode);
+        const participant: Participant = {
+          clientId,
+          userId,
+          name,
+          role,
+          handRaised: false,
+          inCall: false,
+          audioMuted: true,
+          videoOff: true,
+          screenSharing: false,
+          joinedAt: Date.now(),
+        };
+
+        room.participants.set(clientId, participant);
+        room.sockets.set(clientId, ws);
+
+        safeSend(ws, {
+          type: 'room:init',
+          roomCode,
+          participants: Array.from(room.participants.values()),
+          chat: room.chat,
+          strokes: room.strokes,
+          liveSession: room.liveSession,
+          videoLocked: room.videoLocked,
+          activeLesson: room.activeLesson,
+          serverTime: Date.now(),
+        });
+
+        broadcast(room, { type: 'participant:joined', participant }, clientId);
+        return;
+      }
+
+      if (!activeRoomCode || !activeClientId) return;
+      const room = rooms.get(activeRoomCode);
+      if (!room) return;
+      const current = room.participants.get(activeClientId);
+      if (!current) return;
+
+      if (type === 'participant:update') {
+        if (typeof msg.handRaised === 'boolean') current.handRaised = msg.handRaised;
+        broadcast(room, { type: 'participant:updated', participant: current });
+        return;
+      }
+
+      // Teacher room monitoring & active lesson spotlight
+      if (type === 'room:lock') {
+        if (current.role !== 'teacher') return;
+        room.videoLocked = Boolean(msg.locked);
+        broadcast(room, {
+          type: 'room:state',
+          videoLocked: room.videoLocked,
+          activeLesson: room.activeLesson,
+        });
+        return;
+      }
+
+      if (type === 'room:spotlight-lesson') {
+        if (current.role !== 'teacher') return;
+        const rawLesson = msg.lesson as Record<string, unknown> | null | undefined;
+        if (!rawLesson || typeof rawLesson !== 'object') {
+          room.activeLesson = null;
+        } else {
+          const id = clampString(rawLesson.id, 128);
+          const courseId = clampString(rawLesson.courseId, 128);
+          const title = clampString(rawLesson.title, 140);
+          const objective = clampString(rawLesson.objective, 300);
+          room.activeLesson = id && title ? { id, courseId, title, objective } : null;
+        }
+        broadcast(room, {
+          type: 'room:state',
+          videoLocked: room.videoLocked,
+          activeLesson: room.activeLesson,
+        });
+        return;
+      }
+
+      if (type === 'rtc:mod-mute') {
+        if (current.role !== 'teacher') return;
+        const targetClientId = clampString(msg.targetClientId, 80);
+        if (!targetClientId) return;
+
+        if (targetClientId === 'all') {
+          for (const [cid, p] of room.participants.entries()) {
+            if (cid === activeClientId || p.role === 'teacher') continue;
+            p.audioMuted = true;
+            broadcast(room, { type: 'participant:updated', participant: p });
+            const sock = room.sockets.get(cid);
+            if (sock) safeSend(sock, { type: 'rtc:force-mute', by: current.name });
+          }
+          return;
+        }
+
+        const target = room.participants.get(targetClientId);
+        if (!target || targetClientId === activeClientId) return;
+        target.audioMuted = true;
+        broadcast(room, { type: 'participant:updated', participant: target });
+        const targetSocket = room.sockets.get(targetClientId);
+        if (targetSocket) safeSend(targetSocket, { type: 'rtc:force-mute', by: current.name });
+        return;
+      }
+
+      if (type === 'rtc:mod-lower-hand') {
+        if (current.role !== 'teacher') return;
+        const targetClientId = clampString(msg.targetClientId, 80);
+        if (!targetClientId) return;
+
+        if (targetClientId === 'all') {
+          for (const p of room.participants.values()) {
+            if (p.handRaised) {
+              p.handRaised = false;
+              broadcast(room, { type: 'participant:updated', participant: p });
+            }
+          }
+          return;
+        }
+
+        const target = room.participants.get(targetClientId);
+        if (!target) return;
+        target.handRaised = false;
+        broadcast(room, { type: 'participant:updated', participant: target });
+        return;
+      }
+
+      if (type === 'rtc:mod-kick') {
+        if (current.role !== 'teacher') return;
+        const targetClientId = clampString(msg.targetClientId, 80);
+        if (!targetClientId || targetClientId === activeClientId) return;
+        const target = room.participants.get(targetClientId);
+        if (!target || !target.inCall) return;
+
+        target.inCall = false;
+        target.screenSharing = false;
+        target.audioMuted = true;
+        target.videoOff = true;
+        broadcast(room, { type: 'participant:updated', participant: target });
+        broadcast(room, { type: 'rtc:peer-left', clientId: targetClientId });
+        const targetSocket = room.sockets.get(targetClientId);
+        if (targetSocket) safeSend(targetSocket, { type: 'rtc:kicked', by: current.name });
+        return;
+      }
+
+      if (type === 'rtc:mod-end-all') {
+        if (current.role !== 'teacher') return;
+        for (const [cid, p] of room.participants.entries()) {
+          if (p.inCall) {
+            p.inCall = false;
+            p.screenSharing = false;
+            p.audioMuted = true;
+            p.videoOff = true;
+            broadcast(room, { type: 'participant:updated', participant: p });
+            broadcast(room, { type: 'rtc:peer-left', clientId: cid });
+          }
+        }
+        broadcast(room, { type: 'rtc:call-ended', by: current.name });
+        return;
+      }
+
+      // Embedded WebRTC signaling
+      if (type === 'rtc:join') {
+        if (room.videoLocked && current.role !== 'teacher') {
+          safeSend(ws, {
+            type: 'rtc:join-denied',
+            reason: 'La salle est temporairement verrouillée par l’enseignant.',
+          });
+          return;
+        }
+        current.inCall = true;
+        current.audioMuted = typeof msg.audioMuted === 'boolean' ? msg.audioMuted : false;
+        current.videoOff = typeof msg.videoOff === 'boolean' ? msg.videoOff : false;
+        current.screenSharing = false;
+        broadcast(room, { type: 'participant:updated', participant: current });
+        broadcast(room, { type: 'rtc:peer-joined', clientId: current.clientId }, activeClientId);
+        return;
+      }
+
+      if (type === 'rtc:leave') {
+        current.inCall = false;
+        current.screenSharing = false;
+        current.audioMuted = true;
+        current.videoOff = true;
+        broadcast(room, { type: 'participant:updated', participant: current });
+        broadcast(room, { type: 'rtc:peer-left', clientId: current.clientId }, activeClientId);
+        return;
+      }
+
+      if (type === 'rtc:media-state') {
+        if (typeof msg.audioMuted === 'boolean') current.audioMuted = msg.audioMuted;
+        if (typeof msg.videoOff === 'boolean') current.videoOff = msg.videoOff;
+        if (typeof msg.screenSharing === 'boolean') current.screenSharing = msg.screenSharing;
+        broadcast(room, { type: 'participant:updated', participant: current });
+        return;
+      }
+
+      if (type === 'rtc:signal') {
+        const targetClientId = clampString(msg.targetClientId, 80);
+        const signalType = clampString(msg.signalType, 16);
+        if (
+          !targetClientId ||
+          targetClientId === activeClientId ||
+          (signalType !== 'offer' && signalType !== 'answer' && signalType !== 'ice')
+        ) {
+          return;
+        }
+        const targetSocket = room.sockets.get(targetClientId);
+        const targetParticipant = room.participants.get(targetClientId);
+        if (!targetSocket || !targetParticipant || !targetParticipant.inCall) return;
+
+        safeSend(targetSocket, {
+          type: 'rtc:signal',
+          fromClientId: activeClientId,
+          signalType,
+          data: msg.data,
+        });
+        return;
+      }
+
+      // Rich interactive message create (text, question, announcement, poll)
+      if (type === 'chat:message') {
+        const id = clampString(msg.id, 80);
+        if (!id || room.chat.some((m) => m.id === id)) return;
+
+        const rawKind = typeof msg.kind === 'string' ? msg.kind : 'text';
+        const kind: MessageKind =
+          rawKind === 'question'
+            ? 'question'
+            : rawKind === 'announcement' && current.role === 'teacher'
+              ? 'announcement'
+              : rawKind === 'poll'
+                ? 'poll'
+                : 'text';
+
+        let text = clampString(msg.text, 800);
+        let poll: InteractivePoll | null = null;
+
+        if (kind === 'poll') {
+          const rawPoll = msg.poll as Record<string, unknown> | undefined;
+          const question = clampString(rawPoll?.question, 240);
+          const rawOptions = Array.isArray(rawPoll?.options) ? rawPoll.options : [];
+          const options: PollOption[] = rawOptions
+            .slice(0, 5)
+            .map((opt, idx) => ({
+              id: `opt-${idx}`,
+              text: clampString(opt, 120),
+              voterIds: [],
+            }))
+            .filter((o) => o.text.length > 0);
+          if (!question || options.length < 2) return;
+          text = question;
+          poll = { question, options, closed: false };
+        } else if (!text) {
+          return;
+        }
+
+        const replyToId = msg.replyToId ? clampString(msg.replyToId, 80) : null;
+
+        const chatMsg: ChatMessage = {
+          id,
+          clientId: current.clientId,
+          userId: current.userId,
+          senderName: current.name,
+          role: current.role,
+          kind,
+          text,
+          pinned: kind === 'announcement' && current.role === 'teacher',
+          answered: false,
+          replyToId: replyToId || null,
+          reactions: {},
+          poll,
+          createdAt: Date.now(),
+        };
+
+        room.chat.push(chatMsg);
+        if (room.chat.length > 150) {
+          const pinned = room.chat.filter((m) => m.pinned);
+          const others = room.chat.filter((m) => !m.pinned).slice(-120);
+          room.chat = [...pinned, ...others].sort((a, b) => a.createdAt - b.createdAt);
+        }
+        broadcast(room, { type: 'chat:message', message: chatMsg });
+        return;
+      }
+
+      // Toggle emoji-less semantic reaction
+      if (type === 'chat:react') {
+        const messageId = clampString(msg.messageId, 80);
+        const reaction = clampString(msg.reaction, 20);
+        if (!ALLOWED_REACTIONS.has(reaction)) return;
+        const target = room.chat.find((m) => m.id === messageId);
+        if (!target) return;
+
+        const list = target.reactions[reaction] || [];
+        if (list.includes(current.userId)) {
+          target.reactions[reaction] = list.filter((u) => u !== current.userId);
+        } else {
+          target.reactions[reaction] = [...list, current.userId];
+        }
+        broadcast(room, { type: 'chat:updated', message: target });
+        return;
+      }
+
+      // Pin / unpin announcement (teacher)
+      if (type === 'chat:pin') {
+        if (current.role !== 'teacher') return;
+        const messageId = clampString(msg.messageId, 80);
+        const target = room.chat.find((m) => m.id === messageId);
+        if (!target) return;
+        target.pinned = !target.pinned;
+        broadcast(room, { type: 'chat:updated', message: target });
+        return;
+      }
+
+      // Mark question answered (teacher or author)
+      if (type === 'chat:answer') {
+        const messageId = clampString(msg.messageId, 80);
+        const target = room.chat.find((m) => m.id === messageId);
+        if (!target || target.kind !== 'question') return;
+        if (current.role !== 'teacher' && target.userId !== current.userId) return;
+        target.answered = !target.answered;
+        broadcast(room, { type: 'chat:updated', message: target });
+        return;
+      }
+
+      // Vote in a live poll (single choice, changeable)
+      if (type === 'chat:vote') {
+        const messageId = clampString(msg.messageId, 80);
+        const optionId = clampString(msg.optionId, 20);
+        const target = room.chat.find((m) => m.id === messageId);
+        if (!target || !target.poll || target.poll.closed) return;
+
+        for (const opt of target.poll.options) {
+          opt.voterIds = opt.voterIds.filter((uid) => uid !== current.userId);
+          if (opt.id === optionId) {
+            opt.voterIds.push(current.userId);
+          }
+        }
+        broadcast(room, { type: 'chat:updated', message: target });
+        return;
+      }
+
+      // Close poll (teacher)
+      if (type === 'chat:close-poll') {
+        if (current.role !== 'teacher') return;
+        const messageId = clampString(msg.messageId, 80);
+        const target = room.chat.find((m) => m.id === messageId);
+        if (!target || !target.poll) return;
+        target.poll.closed = true;
+        broadcast(room, { type: 'chat:updated', message: target });
+        return;
+      }
+
+      // Collaborative whiteboard
+      if (type === 'board:stroke') {
+        const stroke = msg.stroke as Record<string, unknown> | undefined;
+        if (!stroke) return;
+        const id = clampString(stroke.id, 80);
+        const color = clampString(stroke.color, 24) || '#1D4ED8';
+        const width = typeof stroke.width === 'number' ? Math.min(Math.max(stroke.width, 1), 16) : 3;
+        const rawPoints = Array.isArray(stroke.points) ? stroke.points : [];
+        if (!id || rawPoints.length === 0 || room.strokes.some((s) => s.id === id)) return;
+
+        const points: BoardPoint[] = rawPoints
+          .slice(0, 500)
+          .filter(
+            (p): p is { x: number; y: number } =>
+              Boolean(p) &&
+              typeof p === 'object' &&
+              typeof (p as BoardPoint).x === 'number' &&
+              typeof (p as BoardPoint).y === 'number' &&
+              Number.isFinite((p as BoardPoint).x) &&
+              Number.isFinite((p as BoardPoint).y)
+          )
+          .map((p) => ({
+            x: Math.max(0, Math.min(1, p.x)),
+            y: Math.max(0, Math.min(1, p.y)),
+          }));
+
+        if (points.length === 0) return;
+
+        const cleanStroke: BoardStroke = {
+          id,
+          color: /^#[0-9A-Fa-f]{3,8}$/.test(color) ? color : '#1D4ED8',
+          width,
+          points,
+          authorId: activeClientId,
+        };
+
+        room.strokes.push(cleanStroke);
+        if (room.strokes.length > 500) {
+          room.strokes = room.strokes.slice(-500);
+        }
+        broadcast(room, { type: 'board:stroke', stroke: cleanStroke }, activeClientId);
+        return;
+      }
+
+      if (type === 'board:undo') {
+        if (room.strokes.length > 0) {
+          const removed = room.strokes.pop();
+          if (removed) {
+            broadcast(room, { type: 'board:undo', strokeId: removed.id });
+          }
+        }
+        return;
+      }
+
+      if (type === 'board:clear') {
+        room.strokes = [];
+        broadcast(room, { type: 'board:clear' });
+        return;
+      }
+
+      // Live assignment broadcast (server-authoritative timing)
+      if (type === 'live:start') {
+        if (current.role !== 'teacher') return;
+
+        const assignmentId = clampString(msg.assignmentId, 128);
+        const title = clampString(msg.title, 140) || 'Devoir en direct';
+        const durationMinutes =
+          typeof msg.durationMinutes === 'number'
+            ? Math.min(Math.max(Math.round(msg.durationMinutes), 1), 180)
+            : 15;
+        const totalQuestions =
+          typeof msg.totalQuestions === 'number'
+            ? Math.min(Math.max(Math.round(msg.totalQuestions), 1), 20)
+            : 3;
+
+        if (!assignmentId) return;
+
+        const startedAt = Date.now();
+        const endsAt = startedAt + durationMinutes * 60 * 1000;
+        room.liveSession = {
+          assignmentId,
+          title,
+          durationMinutes,
+          totalQuestions,
+          startedAt,
+          endsAt,
+          status: 'live',
+          responses: {},
+        };
+        broadcast(room, {
+          type: 'live:updated',
+          liveSession: room.liveSession,
+          serverTime: startedAt,
+        });
+        return;
+      }
+
+      if (type === 'live:end') {
+        if (current.role !== 'teacher') return;
+        if (room.liveSession) {
+          room.liveSession.status = 'ended';
+          room.liveSession.endsAt = Date.now();
+          broadcast(room, {
+            type: 'live:updated',
+            liveSession: room.liveSession,
+            serverTime: Date.now(),
+          });
+        }
+        return;
+      }
+
+      if (type === 'live:progress') {
+        if (!room.liveSession) return;
+        const assignmentId = clampString(msg.assignmentId, 128);
+        if (assignmentId !== room.liveSession.assignmentId) return;
+
+        const answeredCount =
+          typeof msg.answeredCount === 'number'
+            ? Math.min(Math.max(Math.round(msg.answeredCount), 0), room.liveSession.totalQuestions)
+            : 0;
+        const submitted = Boolean(msg.submitted);
+
+        room.liveSession.responses[current.userId] = {
+          studentId: current.userId,
+          studentName: current.name,
+          answeredCount,
+          totalQuestions: room.liveSession.totalQuestions,
+          submitted,
+          updatedAt: Date.now(),
+        };
+
+        broadcast(room, {
+          type: 'live:updated',
+          liveSession: room.liveSession,
+          serverTime: Date.now(),
+        });
+        return;
+      }
+    });
+
+    ws.on('close', () => {
+      if (activeRoomCode && activeClientId) {
+        const room = rooms.get(activeRoomCode);
+        if (room) {
+          const wasInCall = room.participants.get(activeClientId)?.inCall;
+          room.participants.delete(activeClientId);
+          room.sockets.delete(activeClientId);
+          if (wasInCall) {
+            broadcast(room, { type: 'rtc:peer-left', clientId: activeClientId });
+          }
+          broadcast(room, { type: 'participant:left', clientId: activeClientId });
+          if (room.participants.size === 0 && !room.liveSession && room.chat.length === 0) {
+            rooms.delete(activeRoomCode);
+          }
+        }
+      }
+    });
+  });
+
+  const isProd = process.env.NODE_ENV === 'production' || !fs.existsSync(path.resolve(__dirname, 'src/main.tsx'));
+  const distDir = path.resolve(__dirname, 'dist');
+
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`SaVoir server ready on http://localhost:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

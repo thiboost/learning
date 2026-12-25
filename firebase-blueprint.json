@@ -1,0 +1,238 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "Profil utilisateur public",
+      "description": "Informations publiques minimales sans données personnelles sensibles (PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["student", "teacher"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "Informations privées utilisateur",
+      "description": "Données personnelles isolées (email).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "updatedAt"]
+    },
+    "TeacherRecord": {
+      "title": "Enregistrement enseignant",
+      "description": "Registre des enseignants autorisés.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "grantedBy", "createdAt"]
+    },
+    "Course": {
+      "title": "Cours interactif",
+      "description": "Cours créé par un enseignant avec Google Meet et simulateur.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "level": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "summary": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "roomCode": { "type": "string", "minLength": 4, "maxLength": 20, "pattern": "^[A-Z0-9\\-]+$" },
+        "simulationType": { "type": "string", "enum": ["quadratic", "circuit", "steps"] },
+        "imageKey": { "type": "string", "enum": ["math", "physics", "literature", "studio"] },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "meetUri": { "type": "string", "maxLength": 300 },
+        "meetCode": { "type": "string", "maxLength": 40 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "level", "summary", "roomCode", "simulationType", "imageKey", "teacherId", "teacherName", "isPublished", "createdAt", "updatedAt"]
+    },
+    "Lesson": {
+      "title": "Chapitre de cours",
+      "description": "Étape progressive avec objectif et mini-quiz.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "orderIndex": { "type": "integer" },
+        "objective": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "content": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "quizQuestion": { "type": "string", "maxLength": 400 },
+        "quizOptions": { "type": "array" },
+        "quizCorrectIndex": { "type": "integer" },
+        "isVisible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "teacherId", "title", "orderIndex", "objective", "content", "quizQuestion", "quizOptions", "quizCorrectIndex", "isVisible", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Inscription étudiant",
+      "description": "Suivi de progression d'un étudiant.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedLessonIds": { "type": "array" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "studentId", "studentName", "teacherId", "completedLessonIds", "joinedAt", "updatedAt"]
+    },
+    "Assignment": {
+      "title": "Devoir ou exercice",
+      "description": "Exercice à rendre ou devoir en live.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "instructions": { "type": "string", "minLength": 4, "maxLength": 3000 },
+        "kind": { "type": "string", "enum": ["exercise", "live"] },
+        "status": { "type": "string", "enum": ["draft", "open", "live", "closed"] },
+        "dueLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "durationMinutes": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "teacherId", "title", "instructions", "kind", "status", "dueLabel", "durationMinutes", "maxScore", "questions", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Remise d'exercice",
+      "description": "Copie étudiant (avec lien Google Drive optionnel) et correction enseignant.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignmentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "answerText": { "type": "string", "minLength": 1, "maxLength": 8000 },
+        "reasoningSteps": { "type": "string", "maxLength": 4000 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "liveAnswers": { "type": "array" },
+        "status": { "type": "string", "enum": ["submitted", "revision_requested", "graded"] },
+        "score": { "type": "number" },
+        "maxScore": { "type": "integer" },
+        "rubricUnderstanding": { "type": "integer" },
+        "rubricMethod": { "type": "integer" },
+        "rubricPresentation": { "type": "integer" },
+        "teacherFeedback": { "type": "string", "maxLength": 4000 },
+        "isGraded": { "type": "boolean" },
+        "gradedBy": { "type": "string", "maxLength": 128 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "courseId", "assignmentId", "studentId", "studentName", "teacherId",
+        "answerText", "reasoningSteps", "attachmentUrl", "liveAnswers",
+        "status", "score", "maxScore", "rubricUnderstanding", "rubricMethod",
+        "rubricPresentation", "teacherFeedback", "isGraded", "gradedBy",
+        "submittedAt", "updatedAt"
+      ]
+    },
+    "CourseMessage": {
+      "title": "Message interactif persistant",
+      "description": "Message, question, annonce épinglée ou sondage persisté dans Firestore.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["teacher", "student"] },
+        "kind": { "type": "string", "enum": ["text", "question", "announcement", "poll"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "pinned": { "type": "boolean" },
+        "answered": { "type": "boolean" },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "reactions": { "type": "object" },
+        "pollQuestion": { "type": "string", "maxLength": 240 },
+        "pollOptions": { "type": "array" },
+        "pollVotes": { "type": "object" },
+        "pollClosed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "senderId", "senderName", "role", "kind", "text", "pinned", "answered", "replyToId", "reactions", "pollQuestion", "pollOptions", "pollVotes", "pollClosed", "createdAt", "updatedAt"]
+    },
+    "ScheduledSession": {
+      "title": "Séance planifiée Google Calendar",
+      "description": "Séance de cours synchronisée avec Google Calendar et Google Meet.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "startIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "endIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "meetUri": { "type": "string", "maxLength": 300 },
+        "calendarEventId": { "type": "string", "maxLength": 200 },
+        "calendarHtmlLink": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "teacherId", "title", "startIso", "endIso", "meetUri", "calendarEventId", "calendarHtmlLink", "createdAt", "updatedAt"]
+    },
+    "AttendanceSession": {
+      "title": "Feuille de présence",
+      "description": "Appel de présence enregistré par l'enseignant.",
+      "type": "object",
+      "properties": {
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "dateLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "records": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["courseId", "teacherId", "title", "dateLabel", "records", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "Notification",
+      "description": "Alerte in-app pour devoir publié, correction disponible, annonce ou séance planifiée.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["assignment", "graded", "submission", "announcement", "session", "invite"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 300 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "courseId", "actorId", "actorName", "kind", "title", "body", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserPublicProfile" }, "description": "Profils publics." },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "PII isolées." },
+    "/teachers/{userId}": { "schema": { "$ref": "#/entities/TeacherRecord" }, "description": "Enseignants autorisés." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Cours interactifs." },
+    "/courses/{courseId}/lessons/{lessonId}": { "schema": { "$ref": "#/entities/Lesson" }, "description": "Chapitres." },
+    "/courses/{courseId}/enrollments/{studentId}": { "schema": { "$ref": "#/entities/Enrollment" }, "description": "Inscriptions." },
+    "/courses/{courseId}/assignments/{assignmentId}": { "schema": { "$ref": "#/entities/Assignment" }, "description": "Devoirs." },
+    "/courses/{courseId}/assignments/{assignmentId}/submissions/{submissionId}": { "schema": { "$ref": "#/entities/Submission" }, "description": "Remises et corrections." },
+    "/courses/{courseId}/messages/{messageId}": { "schema": { "$ref": "#/entities/CourseMessage" }, "description": "Messages et sondages persistants." },
+    "/courses/{courseId}/sessions/{sessionId}": { "schema": { "$ref": "#/entities/ScheduledSession" }, "description": "Séances planifiées Google Calendar." },
+    "/courses/{courseId}/attendance/{sessionId}": { "schema": { "$ref": "#/entities/AttendanceSession" }, "description": "Feuilles d'appel et présence." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationItem" }, "description": "Notifications en direct." }
+  }
+}
