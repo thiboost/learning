@@ -1,0 +1,24 @@
+{
+  "name": "SaVoir — Cours en ligne et devoirs en direct",
+  "short_name": "SaVoir",
+  "description": "Plateforme de cours en ligne : IA, programmation et montage vidéo avec visioconférence, flashcards IA, gamification et suivi Mobile Money.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#1D4ED8",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/savoir-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/savoir-icon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

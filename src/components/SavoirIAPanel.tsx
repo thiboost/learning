@@ -1,13 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FileCode, FileText, RotateCcw, Send, Sparkles } from 'lucide-react';
+import { ExternalLink, FileCode, FileText, Globe, RotateCcw, Send, Sparkles } from 'lucide-react';
 import { ExportMenuButton } from './ExportMenuButton';
 import { exportAiMarkdown, exportAiPdf } from '../lib/exportService';
 import type { Course, UserRole } from '../types';
+
+interface WebSource {
+  url: string;
+  title: string;
+}
 
 interface AIMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  sources?: WebSource[];
+}
+
+function isSafeExternalUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 interface SavoirIAPanelProps {
@@ -127,6 +142,7 @@ export function SavoirIAPanel({
     }
   });
   const [input, setInput] = useState('');
+  const [useWebSearch, setUseWebSearch] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -183,14 +199,23 @@ export function SavoirIAPanel({
           role: effectiveRole,
           courseTitle: activeCourse?.title || '',
           courseSubject: activeCourse?.subject || '',
+          useWebSearch,
         }),
       });
 
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as {
+        reply?: string;
+        sources?: WebSource[];
+        error?: string;
+      };
       if (!res.ok || !data.reply) {
         setError(data.error || 'Savoir IA n’a pas pu répondre. Réessayez.');
         return;
       }
+
+      const validSources = Array.isArray(data.sources)
+        ? data.sources.filter((s) => s && typeof s.url === 'string' && isSafeExternalUrl(s.url))
+        : [];
 
       setMessages((prev) => [
         ...prev,
@@ -198,6 +223,7 @@ export function SavoirIAPanel({
           id: `a-${Date.now()}`,
           role: 'assistant',
           text: data.reply!,
+          ...(validSources.length > 0 ? { sources: validSources } : {}),
         },
       ]);
     } catch {
@@ -338,7 +364,7 @@ export function SavoirIAPanel({
             messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex animate-fade-in-up ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
                   className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-1.5 ${
@@ -378,7 +404,33 @@ export function SavoirIAPanel({
                     </div>
                   )}
                   {msg.role === 'assistant' ? (
-                    <div className="space-y-1">{renderFormattedText(msg.text)}</div>
+                    <div className="space-y-2.5">
+                      <div className="space-y-1">{renderFormattedText(msg.text)}</div>
+                      {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                        <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
+                          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                            <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span>Sources Internet</span>
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.sources
+                              .filter((s) => isSafeExternalUrl(s.url))
+                              .map((src) => (
+                                <a
+                                  key={src.url}
+                                  href={src.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:border-blue-500 transition-colors max-w-[220px]"
+                                >
+                                  <span className="truncate">{src.title}</span>
+                                  <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                </a>
+                              ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <p className="whitespace-pre-line">{msg.text}</p>
                   )}
@@ -388,10 +440,20 @@ export function SavoirIAPanel({
           )}
 
           {loading && (
-            <div className="flex justify-start">
-              <div className="px-4 py-3 rounded-2xl bg-[#F4F6F9] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
-                <span>Savoir IA réfléchit…</span>
+            <div className="flex justify-start animate-fade-in">
+              <div className="w-64 max-w-[85%] px-4 py-3 rounded-2xl bg-[#F4F6F9] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                  {useWebSearch ? (
+                    <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
+                  )}
+                  <span>
+                    {useWebSearch ? 'Recherche Web & Savoir IA…' : 'Savoir IA réfléchit…'}
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full animate-shimmer w-11/12" />
+                <div className="h-2.5 rounded-full animate-shimmer w-3/4" />
               </div>
             </div>
           )}
@@ -408,34 +470,54 @@ export function SavoirIAPanel({
         {/* Composer */}
         <form
           onSubmit={handleSubmit}
-          className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 flex items-end gap-2.5"
+          className="p-3 sm:p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 space-y-2.5"
         >
-          <textarea
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void sendPrompt(input);
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setUseWebSearch((v) => !v)}
+              aria-pressed={useWebSearch}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                useWebSearch
+                  ? 'border-emerald-300 dark:border-emerald-700/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{useWebSearch ? 'Recherche Internet active' : 'Activer la recherche Internet'}</span>
+            </button>
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              IA + sources web vérifiées
+            </span>
+          </div>
+          <div className="flex items-end gap-2.5">
+            <textarea
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendPrompt(input);
+                }
+              }}
+              placeholder={
+                isTeacher
+                  ? 'Demandez un plan de cours, une recherche web ou un quiz…'
+                  : 'Posez une question sur votre cours ou recherchez sur Internet…'
               }
-            }}
-            placeholder={
-              isTeacher
-                ? 'Demandez un plan de cours, un quiz ou une correction…'
-                : 'Posez une question sur votre cours ou exercice…'
-            }
-            className="flex-1 min-h-[46px] max-h-32 resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
-          />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            aria-label="Envoyer"
-            className="min-h-[46px] min-w-[46px] sm:px-4 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 text-white text-sm font-medium hover:bg-blue-800 disabled:opacity-50 transition-colors shrink-0"
-          >
-            <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">Envoyer</span>
-          </button>
+              className="flex-1 min-h-[46px] max-h-32 resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              aria-label="Envoyer"
+              className="min-h-[46px] min-w-[46px] sm:px-4 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 text-white text-sm font-medium hover:bg-blue-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              <span className="hidden sm:inline">Envoyer</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ADMIN_EMAIL, OperationType, auth, db, googleProvider, handleFirestoreError } from './firebase';
+import { ADMIN_EMAIL, OperationType, auth, db, googleProvider, googleWorkspaceProvider, handleFirestoreError } from './firebase';
 import { FIELD_LIMITS, truncateText } from './validation';
 import type { UserProfile, UserRole } from '../types';
 
@@ -114,10 +114,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [syncUserProfile]);
 
-  const performPopupSignIn = useCallback(async (): Promise<string | null> => {
-    const result = await signInWithPopup(auth, googleProvider);
+  const performPopupSignIn = useCallback(async (provider: GoogleAuthProvider): Promise<string | null> => {
+    const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
-    if (credential?.accessToken) {
+    if (credential?.accessToken && provider === googleWorkspaceProvider) {
       cachedMeetAccessToken = credential.accessToken;
       setMeetAccessToken(credential.accessToken);
       return credential.accessToken;
@@ -125,27 +125,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return null;
   }, []);
 
+  const getReadableAuthError = (error: unknown, fallback: string): string | null => {
+    const code = (error as { code?: string } | null)?.code || '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return null;
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'La fenêtre de connexion a été bloquée par votre navigateur. Autorisez les pop-ups puis réessayez.';
+    }
+    if (code === 'auth/unauthorized-domain') {
+      return 'Ce domaine n’est pas encore autorisé pour la connexion Google dans la console Firebase.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Problème de connexion réseau. Vérifiez votre accès Internet puis réessayez.';
+    }
+    if (code === 'auth/account-exists-with-different-credential') {
+      return 'Un compte existe déjà avec cette adresse e-mail via une autre méthode de connexion.';
+    }
+    return fallback;
+  };
+
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
-      await performPopupSignIn();
+      await performPopupSignIn(googleProvider);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'Connexion annulée.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('La connexion a échoué. Vérifiez que les fenêtres pop-up sont autorisées.');
-      }
+      const message = getReadableAuthError(
+        error,
+        'La connexion a échoué. Vérifiez que les fenêtres pop-up sont autorisées.'
+      );
+      if (message) setAuthError(message);
     }
   }, [performPopupSignIn]);
 
   const connectGoogleMeetAuth = useCallback(async (): Promise<string | null> => {
     setAuthError(null);
     try {
-      return await performPopupSignIn();
+      return await performPopupSignIn(googleWorkspaceProvider);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        setAuthError('Autorisation annulée ou bloquée. Autorisez les fenêtres pop-up.');
-      }
+      const message = getReadableAuthError(
+        error,
+        'Autorisation Google Workspace annulée ou bloquée. Autorisez les fenêtres pop-up.'
+      );
+      if (message) setAuthError(message);
       return null;
     }
   }, [performPopupSignIn]);

@@ -153,7 +153,7 @@ export const PatternLockPad: React.FC<PatternLockPadProps> = ({
       )}
 
       <div
-        className={`relative w-[260px] h-[260px] rounded-2xl border p-2 transition-colors ${
+        className={`relative w-full max-w-[260px] aspect-square rounded-2xl border p-2 transition-colors ${
           displayError
             ? 'border-rose-400 bg-rose-50/40 dark:border-rose-500/70 dark:bg-rose-950/20'
             : 'border-slate-200 bg-slate-50/90 dark:border-slate-700 dark:bg-slate-900/90'

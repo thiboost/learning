@@ -187,7 +187,7 @@ export function OverviewView({
               key={tab}
               type="button"
               onClick={() => onNavigate(tab)}
-              className="text-left bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 hover:border-blue-600/60 transition-colors flex flex-col gap-3 min-h-[112px]"
+              className="text-left bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 hover:border-blue-600/60 savoir-card-hover flex flex-col gap-3 min-h-[112px] cursor-pointer"
             >
               <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
                 <Icon className="w-5 h-5" />
@@ -283,7 +283,7 @@ export function OverviewView({
               {courses.map((course) => (
                 <article
                   key={course.id}
-                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col"
+                  className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col savoir-card-hover"
                 >
                   <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
                     <ResilientImage
@@ -321,7 +321,7 @@ export function OverviewView({
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-4 gap-1.5 pt-3 border-t border-slate-100 text-xs font-medium">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-xs font-medium">
                         <button
                           type="button"
                           onClick={() => onSelectCourseAndOpen(course.id, 'courses')}

@@ -162,11 +162,72 @@ async function startServer(): Promise<void> {
     res.json({ ok: true, rooms: rooms.size });
   });
 
+  const sanitizeWebUrl = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    try {
+      const parsed = new URL(raw.trim());
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+      return parsed.toString();
+    } catch {
+      return null;
+    }
+  };
+
+  const extractInteractionTextAndSources = (interaction: {
+    output_text?: string;
+    steps?: Array<{
+      type?: string;
+      content?: Array<{
+        type?: string;
+        text?: string;
+        annotations?: Array<{ type?: string; url?: string; title?: string }>;
+      }>;
+    }>;
+  }): { text: string; sources: Array<{ url: string; title: string }> } => {
+    let text = interaction.output_text?.trim() || '';
+    const sourcesMap = new Map<string, { url: string; title: string }>();
+
+    if (Array.isArray(interaction.steps)) {
+      const fallbackParts: string[] = [];
+      for (const step of interaction.steps) {
+        if (step.type !== 'model_output') continue;
+        for (const block of step.content || []) {
+          if (block.type === 'text') {
+            if (typeof block.text === 'string' && !text) {
+              fallbackParts.push(block.text);
+            }
+            for (const ann of block.annotations || []) {
+              if (ann.type === 'url_citation') {
+                const safeUrl = sanitizeWebUrl(ann.url);
+                if (safeUrl && !sourcesMap.has(safeUrl)) {
+                  let fallbackTitle = safeUrl;
+                  try {
+                    fallbackTitle = new URL(safeUrl).hostname.replace(/^www\./, '');
+                  } catch {
+                    // keep safeUrl
+                  }
+                  sourcesMap.set(safeUrl, {
+                    url: safeUrl,
+                    title: clampString(ann.title, 120) || fallbackTitle,
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+      if (!text && fallbackParts.length > 0) {
+        text = fallbackParts.join('\n').trim();
+      }
+    }
+
+    return { text, sources: Array.from(sourcesMap.values()).slice(0, 8) };
+  };
+
   app.post('/api/ai/chat', async (req, res) => {
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
-        error:
-          'La clé API Gemini n’est pas configurée. Vérifiez le panneau Settings > Secrets.',
+        error: 'La clé API Gemini n’est pas configurée. Vérifiez le panneau Settings > Secrets.',
       });
       return;
     }
@@ -177,6 +238,7 @@ async function startServer(): Promise<void> {
       role?: unknown;
       courseTitle?: unknown;
       courseSubject?: unknown;
+      useWebSearch?: unknown;
     };
 
     const userMessage = clampString(body.message, 2500);
@@ -185,6 +247,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const useWebSearch = Boolean(body.useWebSearch);
     const userRole = body.role === 'teacher' ? 'teacher' : 'student';
     const courseTitle = clampString(body.courseTitle, 140);
     const courseSubject = clampString(body.courseSubject, 100);
@@ -197,15 +260,25 @@ async function startServer(): Promise<void> {
         ? [
             'Tu es Savoir IA, l’assistant pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
             'Tu aides les enseignants francophones à préparer leurs cours, organiser leur programme ou tronc commun, créer des exercices et devoirs en direct, générer des quiz QCM et rédiger des commentaires de correction bienveillants et précis.',
+            useWebSearch
+              ? 'Utilise la recherche Google lorsque la question nécessite des informations récentes, des ressources web ou des références actualisées.'
+              : '',
             courseLine,
             'Réponds toujours en français clair, structuré (listes courtes, étapes numérotées) et directement prêt à utiliser. Rappelle toujours le cadre légal et éthique pour les exercices de sécurité.',
-          ].join(' ')
+          ]
+            .filter(Boolean)
+            .join(' ')
         : [
             'Tu es Savoir IA, le tuteur pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
             'Tu aides les étudiants francophones à comprendre leurs cours, réussir leur test de niveau, réviser avec des quiz interactifs et débloquer leurs exercices étape par étape.',
+            useWebSearch
+              ? 'Utilise la recherche Google lorsque la question porte sur un sujet d’actualité, une documentation officielle ou une recherche approfondie sur internet.'
+              : '',
             courseLine,
             'Sois patient, encourageant, clair et concis. Utilise des listes courtes et des exemples concrets défensifs ou éthiques uniquement. Ne mentionne jamais de clés API ni d’outils internes.',
-          ].join(' ');
+          ]
+            .filter(Boolean)
+            .join(' ');
 
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
     const inputTurns: Array<
@@ -236,26 +309,20 @@ async function startServer(): Promise<void> {
         input: inputTurns,
         system_instruction: systemInstruction,
         generation_config: { thinking_level: 'low' },
+        ...(useWebSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
         store: false,
       });
 
-      let reply = interaction.output_text?.trim() || '';
-      if (!reply && Array.isArray(interaction.steps)) {
-        reply = interaction.steps
-          .filter((s) => s.type === 'model_output')
-          .flatMap((s) => s.content || [])
-          .filter((c): c is { type: 'text'; text: string } => c.type === 'text' && typeof c.text === 'string')
-          .map((c) => c.text)
-          .join('\n')
-          .trim();
-      }
+      const { text: reply, sources } = extractInteractionTextAndSources(
+        interaction as Parameters<typeof extractInteractionTextAndSources>[0]
+      );
 
       if (!reply) {
         res.status(502).json({ error: 'Savoir IA n’a pas retourné de réponse. Veuillez réessayer.' });
         return;
       }
 
-      res.json({ reply });
+      res.json({ reply, sources });
     } catch (err) {
       console.error('Savoir IA error:', err);
       const rawMsg = err instanceof Error ? err.message : '';
@@ -275,6 +342,89 @@ async function startServer(): Promise<void> {
       }
       res.status(500).json({
         error: 'Impossible de contacter Savoir IA pour le moment. Réessayez dans un instant.',
+      });
+    }
+  });
+
+  app.post('/api/ai/search', async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'La clé API Gemini n’est pas configurée. Vérifiez le panneau Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      query?: unknown;
+      role?: unknown;
+      courseTitles?: unknown;
+    };
+
+    const queryText = clampString(body.query, 400);
+    if (!queryText) {
+      res.status(400).json({ error: 'Saisissez un sujet ou un cours à rechercher.' });
+      return;
+    }
+
+    const courseTitles = Array.isArray(body.courseTitles)
+      ? body.courseTitles
+          .map((t) => clampString(t, 100))
+          .filter(Boolean)
+          .slice(0, 12)
+      : [];
+
+    const catalogContext =
+      courseTitles.length > 0
+        ? `Cours actuellement disponibles sur SaVoir : ${courseTitles.join(', ')}.`
+        : '';
+
+    const systemInstruction = [
+      'Tu es le moteur de recherche intelligent et pédagogique de la plateforme e-learning SaVoir.',
+      'Pour chaque recherche, combine tes connaissances IA et des recherches Google actualisées sur tout Internet pour fournir une réponse fiable, claire et directement utile en français.',
+      'Structure ta réponse avec : 1) une synthèse rapide en 2-3 phrases, 2) les points clés essentiels en liste courte, 3) des pistes pratiques pour apprendre ou approfondir.',
+      catalogContext,
+      'Si un cours SaVoir correspond au sujet, mentionne-le brièvement. Reste concis, pédagogique et cite des sources récentes.',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    try {
+      const interaction = await geminiClient.interactions.create({
+        model: 'gemini-helium',
+        input: `Recherche complète (Web + IA) sur : ${queryText}`,
+        system_instruction: systemInstruction,
+        tools: [{ type: 'google_search' as const }],
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+
+      const { text: answer, sources } = extractInteractionTextAndSources(
+        interaction as Parameters<typeof extractInteractionTextAndSources>[0]
+      );
+
+      if (!answer) {
+        res.status(502).json({ error: 'Aucun résultat retourné pour cette recherche.' });
+        return;
+      }
+
+      res.json({ answer, sources });
+    } catch (err) {
+      console.error('Savoir IA web search error:', err);
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('403')) {
+        res.status(403).json({
+          error: 'Clé API Gemini invalide ou non autorisée. Vérifiez Settings > Secrets.',
+        });
+        return;
+      }
+      if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
+        res.status(429).json({
+          error: 'Limite de requêtes atteinte. Patientez quelques instants avant de relancer la recherche.',
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'La recherche Web & IA est momentanément indisponible. Réessayez.',
       });
     }
   });

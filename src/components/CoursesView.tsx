@@ -673,7 +673,7 @@ export function CoursesView({
         <div className="space-y-6 pt-4 border-t border-slate-200">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <div className="text-xs text-slate-500 flex items-center gap-1.5">
+              <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <span>{activeCourse.subject}</span>
                 <span aria-hidden="true">·</span>
                 <span>{activeCourse.level}</span>

@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  Search,
   Settings,
   Shield,
   Sparkles,
@@ -44,6 +45,7 @@ import { PatternLockPad } from './components/PatternLockPad';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { SaVoirLogo } from './components/SaVoirLogo';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { fetchCourses, seedSampleCurriculum } from './lib/classroomService';
 import {
   fetchMyEnrolledCourseIds,
@@ -134,6 +136,18 @@ function ClassroomShell() {
   const [patternUnlockError, setPatternUnlockError] = useState<string | null>(null);
   const [levelTestCourse, setLevelTestCourse] = useState<Course | null>(null);
   const [pendingFlashcardLessonId, setPendingFlashcardLessonId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const displayName = registration?.fullName || profile?.displayName || user?.displayName || 'Participant';
   const effectiveIsAdmin = isAdmin && !previewAsStudent;
@@ -375,13 +389,24 @@ function ClassroomShell() {
     return (
       <div className="min-h-screen bg-[#F4F6F9] text-[#0B1220] flex flex-col">
         <header className="sticky top-0 z-30 bg-[#F4F6F9]/92 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-6">
+          <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
             <SaVoirLogo size="md" />
-            <ThemeToggleButton compact />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Rechercher sur Internet et Savoir IA"
+                className="inline-flex items-center gap-2 min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 transition-colors cursor-pointer"
+              >
+                <Search className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+                <span className="hidden sm:inline">Rechercher (Web &amp; IA)</span>
+              </button>
+              <ThemeToggleButton compact />
+            </div>
           </div>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 animate-fade-in-up">
           {authError && (
             <div className="mb-6 px-4 py-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl">
               {authError}
@@ -401,6 +426,13 @@ function ClassroomShell() {
         </main>
 
         <SiteFooter variant="public" />
+        <GlobalSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          courses={[]}
+          effectiveRole="student"
+          isAuthenticated={false}
+        />
       </div>
     );
   }
@@ -408,16 +440,20 @@ function ClassroomShell() {
   const handleVerifyPatternUnlock = async (pattern: number[]) => {
     if (!user || !securityPattern) return;
     setPatternUnlockError(null);
-    const ok = await verifyPatternSequence(
-      pattern,
-      securityPattern.patternSalt,
-      securityPattern.patternHash
-    );
-    if (ok) {
-      markPatternUnlockedInSession(user.uid);
-      setPatternUnlocked(true);
-    } else {
-      setPatternUnlockError('Schéma incorrect. Réessayez.');
+    try {
+      const ok = await verifyPatternSequence(
+        pattern,
+        securityPattern.patternSalt,
+        securityPattern.patternHash
+      );
+      if (ok) {
+        markPatternUnlockedInSession(user.uid);
+        setPatternUnlocked(true);
+      } else {
+        setPatternUnlockError('Schéma incorrect. Réessayez.');
+      }
+    } catch {
+      setPatternUnlockError('Impossible de vérifier le schéma sur cet appareil. Réessayez.');
     }
   };
 
@@ -469,7 +505,20 @@ function ClassroomShell() {
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto" aria-label="Navigation principale">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Navigation principale">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/70 hover:border-blue-500 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" />
+              <span className="truncate">Rechercher (Web &amp; IA)</span>
+            </span>
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-400 shrink-0">
+              ⌘K
+            </kbd>
+          </button>
           {visibleNavItems.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -582,7 +631,7 @@ function ClassroomShell() {
       </aside>
 
       {/* CONTENT COLUMN */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col overflow-x-clip">
         {/* MOBILE COMPACT TOP BAR (56px) */}
         <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/92 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3 print:hidden">
           <button
@@ -603,6 +652,14 @@ function ClassroomShell() {
                 {previewAsStudent ? 'Étudiant' : 'Prof'}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Rechercher sur Internet et Savoir IA"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <ThemeToggleButton compact />
             <NotificationsPanel
               userId={user.uid}
@@ -644,6 +701,7 @@ function ClassroomShell() {
             </div>
           )}
 
+          <div key={activeTab} className="animate-fade-in-up space-y-6">
           {activeTab === 'overview' ? (
             <OverviewView
               isAuthenticated={true}
@@ -878,6 +936,7 @@ function ClassroomShell() {
               onClearToken={clearMeetAccessToken}
             />
           )}
+          </div>
           {activeTab !== 'video' && <SiteFooter variant="app" />}
         </main>
       </div>
@@ -896,12 +955,22 @@ function ClassroomShell() {
         <button
           type="button"
           onClick={() => handleNavigate('ai')}
-          className="hidden lg:inline-flex items-center gap-2 fixed bottom-6 right-6 z-40 px-4 py-3 min-h-[46px] rounded-2xl bg-blue-700 text-white text-sm font-medium shadow-lg shadow-blue-900/20 hover:bg-blue-800 transition-colors print:hidden"
+          className="hidden lg:inline-flex items-center gap-2 fixed bottom-6 right-6 z-40 px-4 py-3 min-h-[46px] rounded-2xl bg-blue-700 text-white text-sm font-medium shadow-lg shadow-blue-900/20 hover:bg-blue-800 transition-colors cursor-pointer animate-float-subtle print:hidden"
         >
           <Sparkles className="w-4 h-4" />
           <span>Savoir IA</span>
         </button>
       )}
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        courses={isStaffView ? courses : courses.filter((c) => c.isPublished)}
+        effectiveRole={effectiveRole}
+        isAuthenticated={true}
+        onOpenCourse={(courseId) => handleSelectCourseAndOpen(courseId, 'courses')}
+        onOpenAiChat={() => handleNavigate('ai')}
+      />
 
       {/* MOBILE FIXED BOTTOM TAB BAR (64px) — 4 core views + Plus sheet */}
       <nav
@@ -951,7 +1020,7 @@ function ClassroomShell() {
             if (e.target === e.currentTarget) setMobileMoreOpen(false);
           }}
         >
-          <div className="w-full bg-white rounded-t-3xl p-5 pb-8 space-y-4 border-t border-slate-200">
+          <div className="w-full max-h-[85vh] overflow-y-auto bg-white rounded-t-3xl p-5 pb-8 pb-safe space-y-4 border-t border-slate-200">
             <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto" />
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold font-display text-slate-900">

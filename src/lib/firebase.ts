@@ -14,8 +14,10 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
+
+export const googleWorkspaceProvider = new GoogleAuthProvider();
 for (const scope of WORKSPACE_SCOPES) {
-  googleProvider.addScope(scope);
+  googleWorkspaceProvider.addScope(scope);
 }
 
 export const ADMIN_EMAIL = 'paulgoliath79@gmail.com';
