@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, Clock, ExternalLink, Plus, Trash2, Video } from 'lucide-react';
+import { BookOpen, Calendar, Clock, ExternalLink, Plus, Trash2, Video } from 'lucide-react';
 import {
   createNotification,
   createScheduledSession,
@@ -22,6 +22,7 @@ interface CalendarScheduleViewProps {
   onConnectWorkspace: () => Promise<string | null>;
   onClearToken: () => void;
   onJoinEmbeddedRoom?: (courseId: string) => void;
+  onStudyCourse?: (courseId: string) => void;
 }
 
 export function CalendarScheduleView({
@@ -36,6 +37,7 @@ export function CalendarScheduleView({
   onConnectWorkspace,
   onClearToken,
   onJoinEmbeddedRoom,
+  onStudyCourse,
 }: CalendarScheduleViewProps) {
   const isTeacher = effectiveRole === 'teacher';
   const canManage = Boolean(activeCourse && isTeacher && (activeCourse.teacherId === userId || isAdmin));
@@ -81,7 +83,7 @@ export function CalendarScheduleView({
 
   const handleSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeCourse) return;
+    if (!canManage || !activeCourse) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -145,7 +147,7 @@ export function CalendarScheduleView({
   const confirmDeleteSession = async () => {
     const target = sessionToDelete;
     setSessionToDelete(null);
-    if (!target || !activeCourse) return;
+    if (!canManage || !target || !activeCourse) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -180,11 +182,18 @@ export function CalendarScheduleView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200">
         <div>
           <p className="text-xs font-medium text-slate-500">
-            Planning des cours · Salle vidéo intégrée
+            {isTeacher
+              ? 'Planification des cours · Salle vidéo intégrée'
+              : 'Emploi du temps publié par votre enseignant · Lecture seule'}
           </p>
           <h2 className="text-2xl sm:text-3xl font-semibold font-display text-slate-900 tracking-tight mt-1">
-            Calendrier des cours
+            {isTeacher ? 'Calendrier des cours' : 'Mon planning de cours'}
           </h2>
+          {!isTeacher && (
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+              Seuls vos enseignants peuvent planifier ou modifier les séances. Consultez vos horaires ci-dessous et rejoignez vos cours pour étudier.
+            </p>
+          )}
         </div>
 
         {courses.length > 0 && (
@@ -324,11 +333,21 @@ export function CalendarScheduleView({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {!isTeacher && onStudyCourse && activeCourse && (
+                      <button
+                        type="button"
+                        onClick={() => onStudyCourse(activeCourse.id)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-blue-800 bg-blue-50 border border-blue-200 rounded-xl hover:bg-blue-100 whitespace-nowrap cursor-pointer transition-colors"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        Étudier le cours
+                      </button>
+                    )}
                     {onJoinEmbeddedRoom && activeCourse ? (
                       <button
                         type="button"
                         onClick={() => onJoinEmbeddedRoom(activeCourse.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-800 whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-medium text-white bg-blue-700 rounded-xl hover:bg-blue-800 whitespace-nowrap cursor-pointer transition-colors"
                       >
                         <Video className="w-3.5 h-3.5" />
                         Rejoindre la séance

@@ -20,7 +20,15 @@ for (const scope of WORKSPACE_SCOPES) {
   googleWorkspaceProvider.addScope(scope);
 }
 
-export const ADMIN_EMAIL = 'paulgoliath79@gmail.com';
+/**
+ * PREMIER ADMINISTRATEUR VOKAM :
+ * Toute personne se connectant avec Google en utilisant cette adresse e-mail vérifiée
+ * devient automatiquement administrateur principal de Vokam.
+ * Les autres administrateurs sont ensuite promus ou retirés depuis l'Espace Admin
+ * (collection Firestore /admins/{uid}). Personne ne peut se déclarer admin soi-même.
+ */
+export const INITIAL_ADMIN_EMAIL = 'paulgoliath79@gmail.com';
+export const ADMIN_EMAIL = INITIAL_ADMIN_EMAIL;
 
 export enum OperationType {
   CREATE = 'create',

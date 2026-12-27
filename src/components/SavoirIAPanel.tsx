@@ -1,7 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileCode, FileText, Globe, RotateCcw, Send, Sparkles } from 'lucide-react';
+import {
+  ExternalLink,
+  FileCode,
+  FileText,
+  Globe,
+  Languages,
+  Mic,
+  MicOff,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  Volume2,
+} from 'lucide-react';
 import { ExportMenuButton } from './ExportMenuButton';
 import { exportAiMarkdown, exportAiPdf } from '../lib/exportService';
+import { useLanguage } from '../contexts/LanguageContext';
 import type { Course, UserRole } from '../types';
 
 interface WebSource {
@@ -31,21 +45,9 @@ interface SavoirIAPanelProps {
   activeCourse: Course | null;
   onSelectCourse: (courseId: string) => void;
   effectiveRole: UserRole;
+  disabledDuringExam?: boolean;
+  concoursContext?: string;
 }
-
-const STUDENT_PROMPTS = [
-  'Explique-moi ce cours simplement avec un exemple',
-  'Crée un quiz rapide de 3 questions pour réviser',
-  'Comment résoudre un exercice étape par étape ?',
-  'Résume les points essentiels à retenir',
-];
-
-const TEACHER_PROMPTS = [
-  'Propose un plan de séance de 45 minutes',
-  'Génère 3 questions courtes pour un devoir en live',
-  'Rédige un exemple de commentaire de correction bienveillant',
-  'Suggère un exercice pratique progressif avec barème /20',
-];
 
 function renderFormattedText(text: string): React.ReactNode {
   const lines = text.split('\n');
@@ -53,7 +55,6 @@ function renderFormattedText(text: string): React.ReactNode {
     const trimmed = line.trim();
     if (!trimmed) return <div key={i} className="h-2" />;
 
-    // Heading
     if (trimmed.startsWith('### ')) {
       return (
         <h4 key={i} className="font-semibold font-display text-sm text-slate-900 dark:text-slate-100 mt-2">
@@ -68,16 +69,14 @@ function renderFormattedText(text: string): React.ReactNode {
         </h3>
       );
     }
-    // Bullet item
     if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
       return (
         <div key={i} className="flex items-start gap-2 pl-1">
-          <span className="mt-2 w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" />
+          <span className="mt-2 w-1.5 h-1.5 rounded-full bg-violet-600 dark:bg-violet-400 shrink-0" />
           <span className="flex-1">{renderInline(trimmed.slice(2))}</span>
         </div>
       );
     }
-    // Numbered item
     const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
     if (numMatch) {
       return (
@@ -118,7 +117,7 @@ function renderInline(text: string): React.ReactNode {
 }
 
 function getStorageKey(userId: string): string {
-  return `savoir_ai_history_${userId || 'anon'}`;
+  return `vokam_ai_history_${userId || 'anon'}`;
 }
 
 export function SavoirIAPanel({
@@ -127,9 +126,53 @@ export function SavoirIAPanel({
   activeCourse,
   onSelectCourse,
   effectiveRole,
+  disabledDuringExam = false,
+  concoursContext = '',
 }: SavoirIAPanelProps) {
+  const { lang, t } = useLanguage();
   const isTeacher = effectiveRole === 'teacher';
-  const suggestions = isTeacher ? TEACHER_PROMPTS : STUDENT_PROMPTS;
+
+  const suggestions = isTeacher
+    ? lang === 'en'
+      ? [
+          'Build a 45-minute lesson plan',
+          'Create 3 quick end-of-lesson quiz questions',
+          'Draft supportive feedback for a student assignment',
+          'Suggest a progressive exercise graded out of 20',
+        ]
+      : [
+          'Propose un plan de séance de 45 minutes',
+          'Génère 3 questions courtes pour le quiz de fin',
+          'Rédige une appréciation de correction bienveillante',
+          'Suggère un exercice progressif noté sur 20',
+        ]
+    : concoursContext
+    ? lang === 'en'
+      ? [
+          `Give me a 7-day study plan for ${concoursContext}`,
+          `Create 3 practice MCQ questions for ${concoursContext}`,
+          `What are the most common mistakes in ${concoursContext}?`,
+          'Summarize the key concepts to remember',
+        ]
+      : [
+          `Donne-moi un plan de 7 jours pour ${concoursContext}`,
+          `Crée 3 QCM d'entraînement pour ${concoursContext}`,
+          `Quelles sont les erreurs fréquentes au concours ${concoursContext} ?`,
+          'Résume les points essentiels à retenir',
+        ]
+    : lang === 'en'
+    ? [
+        'Explain this lesson simply with one example',
+        'Create a quick 3-question quiz to review',
+        'Guide me step by step on my homework without giving the answer',
+        'Summarize the key takeaways for my exam',
+      ]
+    : [
+        'Explique-moi ce cours simplement avec un exemple',
+        'Crée un quiz rapide de 3 questions pour réviser',
+        'Guide-moi étape par étape sans donner la réponse toute faite',
+        'Résume les points essentiels à retenir',
+      ];
 
   const [messages, setMessages] = useState<AIMessage[]>(() => {
     try {
@@ -144,6 +187,7 @@ export function SavoirIAPanel({
   const [input, setInput] = useState('');
   const [useWebSearch, setUseWebSearch] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
@@ -161,7 +205,7 @@ export function SavoirIAPanel({
     try {
       localStorage.setItem(getStorageKey(userId), JSON.stringify(messages.slice(-80)));
     } catch {
-      // ignore storage quota errors
+      // ignore quota errors
     }
   }, [messages, userId]);
 
@@ -169,7 +213,24 @@ export function SavoirIAPanel({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, loading]);
 
-  const sendPrompt = async (rawText: string) => {
+  if (disabledDuringExam) {
+    return (
+      <div className="rounded-2xl border-2 border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 p-8 text-center space-y-3">
+        <ShieldAlert className="w-10 h-10 text-rose-600 mx-auto" />
+        <h3 className="text-lg font-extrabold text-rose-900 dark:text-rose-100">
+          {t('Assistant IA Vokam désactivé pendant l’examen', 'Vokam AI Assistant disabled during exam')}
+        </h3>
+        <p className="text-sm text-rose-800 dark:text-rose-200 max-w-md mx-auto">
+          {t(
+            'Pour garantir l’équité de l’épreuve, l’assistant est automatiquement coupé jusqu’à la soumission de votre copie.',
+            'To keep the exam fair, the assistant is automatically paused until you submit your answers.'
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  const sendPrompt = async (rawText: string, overrideLang?: 'fr' | 'en') => {
     const clean = rawText.trim();
     if (!clean || loading) return;
 
@@ -197,6 +258,8 @@ export function SavoirIAPanel({
           message: clean,
           history: priorHistory,
           role: effectiveRole,
+          lang: overrideLang || lang,
+          concoursName: concoursContext,
           courseTitle: activeCourse?.title || '',
           courseSubject: activeCourse?.subject || '',
           useWebSearch,
@@ -209,7 +272,7 @@ export function SavoirIAPanel({
         error?: string;
       };
       if (!res.ok || !data.reply) {
-        setError(data.error || 'Savoir IA n’a pas pu répondre. Réessayez.');
+        setError(data.error || t('Assistant IA Vokam n’a pas pu répondre.', 'Vokam AI Assistant could not reply.'));
         return;
       }
 
@@ -227,10 +290,54 @@ export function SavoirIAPanel({
         },
       ]);
     } catch {
-      setError('Connexion au serveur impossible. Vérifiez votre réseau et réessayez.');
+      setError(t('Connexion impossible. Vérifiez votre réseau.', 'Connection failed. Please check your network.'));
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleReadAloud = (text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text.replace(/[*#`]/g, ''));
+    utter.lang = lang === 'en' ? 'en-US' : 'fr-FR';
+    utter.rate = 0.96;
+    window.speechSynthesis.speak(utter);
+  };
+
+  const handleTranslateReply = (text: string) => {
+    const targetLang = lang === 'en' ? 'fr' : 'en';
+    const prompt =
+      targetLang === 'en'
+        ? `Translate the following explanation clearly into English:\n\n${text}`
+        : `Traduis clairement l'explication suivante en français :\n\n${text}`;
+    void sendPrompt(prompt, targetLang);
+  };
+
+  const handleVoiceInput = () => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError(
+        t('Dictée vocale non prise en charge sur ce navigateur.', 'Voice input is not supported on this browser.')
+      );
+      return;
+    }
+    const recognition = new SpeechRec();
+    recognition.lang = lang === 'en' ? 'en-US' : 'fr-FR';
+    recognition.interimResults = false;
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => setListening(false);
+    recognition.onerror = () => setListening(false);
+    recognition.onresult = (event: any) => {
+      const transcript = event?.results?.[0]?.[0]?.transcript || '';
+      if (transcript) {
+        setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    recognition.start();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -239,25 +346,27 @@ export function SavoirIAPanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Assistant pédagogique intelligent · {isTeacher ? 'Mode enseignant' : 'Mode étudiant'} · Stocké localement sur cet appareil
+            {t('Tuteur intelligent bilingue', 'Bilingual smart tutor')} ·{' '}
+            {isTeacher ? t('Mode professeur', 'Teacher mode') : t('Mode élève', 'Student mode')}
+            {concoursContext ? ` · ${concoursContext}` : ''}
           </p>
           <h2 className="text-2xl sm:text-3xl font-semibold font-display text-slate-900 dark:text-white tracking-tight mt-1 flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-xl bg-blue-700 text-white flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </span>
-            <span>Savoir IA</span>
+            <span data-no-translate="true">Assistant IA Vokam</span>
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {courses.length > 0 && (
             <select
-              aria-label="Choisir le cours pour le contexte"
+              aria-label={t('Choisir le cours', 'Choose course context')}
               value={activeCourse?.id || ''}
               onChange={(e) => onSelectCourse(e.target.value)}
               className="min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-100"
@@ -272,34 +381,18 @@ export function SavoirIAPanel({
           {messages.length > 0 && (
             <>
               <ExportMenuButton
-                label="Exporter"
+                label={t('Exporter', 'Export')}
                 size="md"
                 options={[
-                  ...(messages.some((m) => m.role === 'assistant')
-                    ? [
-                        {
-                          label: 'Résumés IA (PDF)',
-                          hint: 'Réponses de Savoir IA uniquement',
-                          format: 'pdf' as const,
-                          onSelect: () => exportAiPdf(messages, activeCourse, true),
-                        },
-                        {
-                          label: 'Résumés IA (Markdown)',
-                          hint: 'Fichier .md des synthèses',
-                          format: 'md' as const,
-                          onSelect: () => exportAiMarkdown(messages, activeCourse, true),
-                        },
-                      ]
-                    : []),
                   {
-                    label: 'Conversation complète (PDF)',
-                    hint: 'Questions et réponses',
+                    label: t('Conversation (PDF)', 'Conversation (PDF)'),
+                    hint: t('Questions et réponses', 'Questions & answers'),
                     format: 'pdf' as const,
                     onSelect: () => exportAiPdf(messages, activeCourse, false),
                   },
                   {
-                    label: 'Conversation complète (Markdown)',
-                    hint: 'Fichier .md structuré',
+                    label: t('Conversation (Markdown)', 'Conversation (Markdown)'),
+                    hint: t('Fichier .md structuré', 'Structured .md file'),
                     format: 'md' as const,
                     onSelect: () => exportAiMarkdown(messages, activeCourse, false),
                   },
@@ -319,31 +412,40 @@ export function SavoirIAPanel({
                 className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Effacer l&apos;historique
+                {t('Effacer', 'Clear')}
               </button>
             </>
           )}
         </div>
       </div>
 
+      {/* Mandatory disclaimer */}
+      <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+        {t(
+          "L'assistant peut se tromper, vérifie avec ton professeur.",
+          'The assistant can make mistakes, check with your teacher.'
+        )}
+      </div>
+
       {/* Chat workspace */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col min-h-[480px] sm:min-h-[540px] overflow-hidden">
-        <div className="flex-1 p-4 sm:p-6 space-y-5 overflow-y-auto max-h-[60vh]">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col min-h-[460px] overflow-hidden">
+        <div className="flex-1 p-4 sm:p-6 space-y-5 overflow-y-auto max-h-[58vh]">
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-6 space-y-6">
               <div className="space-y-2 max-w-[46ch]">
-                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center mx-auto">
                   <Sparkles className="w-6 h-6" />
                 </div>
                 <h3 className="text-lg font-semibold font-display text-slate-900 dark:text-white">
                   {isTeacher
-                    ? 'Que souhaitez-vous préparer aujourd’hui ?'
-                    : 'Posez votre question à Savoir IA'}
+                    ? t('Que souhaitez-vous préparer ?', 'What would you like to prepare?')
+                    : t('Pose ta question à Assistant IA Vokam', 'Ask Vokam AI Assistant')}
                 </h3>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {activeCourse
-                    ? `Je connais le contexte du cours « ${activeCourse.title} ». Choisissez une action rapide ou écrivez votre demande.`
-                    : 'Choisissez une action rapide ci-dessous ou écrivez directement votre question.'}
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  {t(
+                    'Écris ou parle : je t’explique étape par étape sans donner directement la réponse de ton devoir.',
+                    'Type or speak: I guide you step by step without spoiling your homework answer.'
+                  )}
                 </p>
               </div>
 
@@ -353,7 +455,7 @@ export function SavoirIAPanel({
                     key={prompt}
                     type="button"
                     onClick={() => void sendPrompt(prompt)}
-                    className="text-left px-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F4F6F9] dark:bg-slate-800/70 hover:border-blue-600 dark:hover:border-blue-400 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 transition-colors min-h-[52px]"
+                    className="text-left px-4 py-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-[#F5F6FB] dark:bg-slate-800/70 hover:border-violet-600 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100 transition-colors min-h-[52px]"
                   >
                     {prompt}
                   </button>
@@ -364,38 +466,52 @@ export function SavoirIAPanel({
             messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex animate-fade-in-up ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-1.5 ${
+                  className={`max-w-[90%] sm:max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-relaxed space-y-1.5 ${
                     msg.role === 'user'
-                      ? 'bg-blue-700 text-white'
-                      : 'bg-[#F4F6F9] dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700'
+                      ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white'
+                      : 'bg-[#F5F6FB] dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {msg.role === 'assistant' && (
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <div className="text-[11px] font-medium text-blue-700 dark:text-blue-300 flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <div className="text-[11px] font-semibold text-violet-700 dark:text-violet-300 flex items-center gap-1">
                         <Sparkles className="w-3 h-3" />
-                        <span>Savoir IA</span>
+                        <span data-no-translate="true">Assistant IA Vokam</span>
                       </div>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          title="Exporter cette réponse en PDF"
-                          aria-label="Exporter cette réponse en PDF"
+                          onClick={() => handleReadAloud(msg.text)}
+                          title={t('Écouter à voix haute', 'Read aloud')}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                          <span>{t('Lire', 'Read')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTranslateReply(msg.text)}
+                          title={t('Traduire la réponse', 'Translate reply')}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
+                        >
+                          <Languages className="w-3 h-3" />
+                          <span>{lang === 'en' ? 'FR' : 'EN'}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => exportAiPdf([msg], activeCourse, true)}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-white dark:hover:bg-slate-700/80 border border-transparent hover:border-slate-200 dark:hover:border-slate-600 cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
                         >
                           <FileText className="w-3 h-3" />
                           <span>PDF</span>
                         </button>
                         <button
                           type="button"
-                          title="Exporter cette réponse en Markdown"
-                          aria-label="Exporter cette réponse en Markdown"
                           onClick={() => exportAiMarkdown([msg], activeCourse, true)}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 hover:bg-white dark:hover:bg-slate-700/80 border border-transparent hover:border-slate-200 dark:hover:border-slate-600 cursor-pointer transition-colors"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
                         >
                           <FileCode className="w-3 h-3" />
                           <span>MD</span>
@@ -409,24 +525,22 @@ export function SavoirIAPanel({
                       {Array.isArray(msg.sources) && msg.sources.length > 0 && (
                         <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
                           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                            <Globe className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            <span>Sources Internet</span>
+                            <Globe className="w-3 h-3 text-emerald-600" />
+                            <span>{t('Sources Internet', 'Web sources')}</span>
                           </p>
                           <div className="flex flex-wrap gap-1.5">
-                            {msg.sources
-                              .filter((s) => isSafeExternalUrl(s.url))
-                              .map((src) => (
-                                <a
-                                  key={src.url}
-                                  href={src.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:border-blue-500 transition-colors max-w-[220px]"
-                                >
-                                  <span className="truncate">{src.title}</span>
-                                  <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                                </a>
-                              ))}
+                            {msg.sources.map((src) => (
+                              <a
+                                key={src.url}
+                                href={src.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-blue-700 dark:text-blue-300 max-w-[220px]"
+                              >
+                                <span className="truncate">{src.title}</span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </a>
+                            ))}
                           </div>
                         </div>
                       )}
@@ -440,20 +554,14 @@ export function SavoirIAPanel({
           )}
 
           {loading && (
-            <div className="flex justify-start animate-fade-in">
-              <div className="w-64 max-w-[85%] px-4 py-3 rounded-2xl bg-[#F4F6F9] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
+            <div className="flex justify-start">
+              <div className="w-64 px-4 py-3 rounded-2xl bg-[#F5F6FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-2">
                 <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                  {useWebSearch ? (
-                    <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
-                  )}
-                  <span>
-                    {useWebSearch ? 'Recherche Web & Savoir IA…' : 'Savoir IA réfléchit…'}
-                  </span>
+                  <Sparkles className="w-3.5 h-3.5 text-violet-600 animate-pulse" />
+                  <span>{t('Assistant IA Vokam réfléchit…', 'Vokam AI Assistant is thinking…')}</span>
                 </div>
-                <div className="h-2.5 rounded-full animate-shimmer w-11/12" />
-                <div className="h-2.5 rounded-full animate-shimmer w-3/4" />
+                <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse w-11/12" />
+                <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 animate-pulse w-3/4" />
               </div>
             </div>
           )}
@@ -463,7 +571,6 @@ export function SavoirIAPanel({
               {error}
             </div>
           )}
-
           <div ref={endRef} />
         </div>
 
@@ -477,18 +584,27 @@ export function SavoirIAPanel({
               type="button"
               onClick={() => setUseWebSearch((v) => !v)}
               aria-pressed={useWebSearch}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
                 useWebSearch
                   ? 'border-emerald-300 dark:border-emerald-700/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500'
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>{useWebSearch ? 'Recherche Internet active' : 'Activer la recherche Internet'}</span>
+              <span>{useWebSearch ? t('Recherche Web active', 'Web search on') : t('Recherche Web coupée', 'Web search off')}</span>
             </button>
-            <span className="text-[11px] text-slate-400 hidden sm:inline">
-              IA + sources web vérifiées
-            </span>
+            <button
+              type="button"
+              onClick={handleVoiceInput}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                listening
+                  ? 'border-rose-500 bg-rose-600 text-white'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+              <span>{listening ? t('Écoute…', 'Listening…') : t('Voix', 'Voice')}</span>
+            </button>
           </div>
           <div className="flex items-end gap-2.5">
             <textarea
@@ -501,21 +617,20 @@ export function SavoirIAPanel({
                   void sendPrompt(input);
                 }
               }}
-              placeholder={
-                isTeacher
-                  ? 'Demandez un plan de cours, une recherche web ou un quiz…'
-                  : 'Posez une question sur votre cours ou recherchez sur Internet…'
-              }
+              placeholder={t(
+                'Pose ta question à Assistant IA Vokam…',
+                'Ask Vokam AI Assistant a question…'
+              )}
               className="flex-1 min-h-[46px] max-h-32 resize-none rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              aria-label="Envoyer"
-              className="min-h-[46px] min-w-[46px] sm:px-4 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 text-white text-sm font-medium hover:bg-blue-800 disabled:opacity-50 transition-colors shrink-0 cursor-pointer"
+              aria-label={t('Envoyer', 'Send')}
+              className="min-h-[46px] min-w-[46px] sm:px-4 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-violet-600 text-white text-sm font-semibold disabled:opacity-50 shrink-0 cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              <span className="hidden sm:inline">Envoyer</span>
+              <span className="hidden sm:inline">{t('Envoyer', 'Send')}</span>
             </button>
           </div>
         </form>

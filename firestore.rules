@@ -18,8 +18,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
+    // First administrator bootstrapped by email; additional admins stored in /admins/{uid}
+    function isPrimaryAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'paulgoliath79@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function isValidId(id) {
@@ -162,12 +168,50 @@ service cloud.firestore {
 
     function isValidTeacherRecord(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'grantedBy', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'grantedBy', 'createdAt',
+          'inviteCode', 'specialty', 'bio', 'whatsapp',
+          'onboardingCompleted', 'assignedCourseId', 'assignedSubject', 'updatedAt'
+        ])
         && isValidId(data.uid)
         && data.uid == userId
         && isValidString(data.displayName, 1, 80)
         && isValidId(data.grantedBy)
+        && (!('inviteCode' in data) || isValidString(data.inviteCode, 0, 32))
+        && (!('specialty' in data) || isValidString(data.specialty, 0, 120))
+        && (!('bio' in data) || isValidString(data.bio, 0, 500))
+        && (!('whatsapp' in data) || isValidString(data.whatsapp, 0, 30))
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && (!('assignedCourseId' in data) || isValidString(data.assignedCourseId, 0, 128))
+        && (!('assignedSubject' in data) || isValidString(data.assignedSubject, 0, 100))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
         && data.createdAt is timestamp;
+    }
+
+    function isValidTeacherInvite(data, codeId) {
+      return data.keys().hasAll([
+          'code', 'intendedName', 'assignedSubject', 'assignedCourseId',
+          'assignedCourseTitle', 'status', 'createdBy', 'usedByUid',
+          'usedByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'intendedName', 'assignedSubject', 'assignedCourseId',
+          'assignedCourseTitle', 'status', 'createdBy', 'usedByUid',
+          'usedByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.code, 6, 24)
+        && data.code == codeId
+        && data.code.matches('^[A-Z0-9-]+$')
+        && isValidString(data.intendedName, 0, 80)
+        && isValidString(data.assignedSubject, 0, 100)
+        && isValidString(data.assignedCourseId, 0, 128)
+        && isValidString(data.assignedCourseTitle, 0, 140)
+        && (data.status == 'pending' || data.status == 'used' || data.status == 'revoked')
+        && isValidId(data.createdBy)
+        && isValidString(data.usedByUid, 0, 128)
+        && isValidString(data.usedByName, 0, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidCourse(data) {
@@ -560,6 +604,12 @@ service cloud.firestore {
           (isOwner(userId)
             && incoming().role == existing().role
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+          || (isOwner(userId)
+            && existing().role == 'student'
+            && incoming().role == 'teacher'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/teachers/$(userId))
+            && getAfter(/databases/$(database)/documents/teachers/$(userId)).data.uid == userId)
           || (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'updatedAt']))
         );
@@ -578,6 +628,10 @@ service cloud.firestore {
             (docId == 'info' && isValidUserPrivate(incoming()))
             || (docId == 'registration' && isValidUserRegistration(incoming()))
             || (docId == 'security' && isValidUserSecurity(incoming()))
+            || (docId == 'preferences'
+              && incoming().keys().hasAll(['lang', 'updatedAt'])
+              && incoming().keys().hasOnly(['lang', 'updatedAt'])
+              && (incoming().lang == 'fr' || incoming().lang == 'en'))
           );
 
         allow update: if isVerifiedUser()
@@ -592,6 +646,10 @@ service cloud.firestore {
               && isValidUserRegistration(incoming()))
             || (docId == 'security'
               && isValidUserSecurity(incoming()))
+            || (docId == 'preferences'
+              && incoming().keys().hasAll(['lang', 'updatedAt'])
+              && incoming().keys().hasOnly(['lang', 'updatedAt'])
+              && (incoming().lang == 'fr' || incoming().lang == 'en'))
           );
 
         allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
@@ -629,14 +687,73 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      allow create: if isAdmin()
-        && isValidId(userId)
+      allow create: if isValidId(userId)
         && isValidTeacherRecord(incoming(), userId)
-        && incoming().grantedBy == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          (isAdmin() && incoming().grantedBy == request.auth.uid)
+          || (isVerifiedUser()
+            && isOwner(userId)
+            && ('inviteCode' in incoming())
+            && isValidId(incoming().inviteCode)
+            && exists(/databases/$(database)/documents/teacherInvites/$(incoming().inviteCode))
+            && get(/databases/$(database)/documents/teacherInvites/$(incoming().inviteCode)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/teacherInvites/$(incoming().inviteCode)).data.status == 'used'
+            && getAfter(/databases/$(database)/documents/teacherInvites/$(incoming().inviteCode)).data.usedByUid == request.auth.uid
+            && incoming().grantedBy == get(/databases/$(database)/documents/teacherInvites/$(incoming().inviteCode)).data.createdBy)
+        );
 
-      allow update: if false;
+      allow update: if isValidId(userId)
+        && isValidTeacherRecord(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().grantedBy == existing().grantedBy
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (isVerifiedUser()
+            && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'specialty', 'bio', 'whatsapp', 'onboardingCompleted', 'updatedAt'
+            ]))
+        );
+
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /teacherInvites/{codeId}
+    // -------------------------------------------------------------------------
+    match /teacherInvites/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(codeId)
+        && isValidTeacherInvite(incoming(), codeId)
+        && incoming().status == 'pending'
+        && incoming().createdBy == request.auth.uid
+        && incoming().usedByUid == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(codeId)
+        && isValidTeacherInvite(incoming(), codeId)
+        && incoming().code == existing().code
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (existing().status == 'pending'
+            && incoming().status == 'used'
+            && incoming().usedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'usedByUid', 'usedByName', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin() && isValidId(codeId);
     }
 
     // -------------------------------------------------------------------------
@@ -701,15 +818,19 @@ service cloud.firestore {
       allow update: if isVerifiedUser()
         && isValidId(courseId)
         && isValidCourse(incoming())
-        && incoming().teacherId == existing().teacherId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isAdmin() || (existing().teacherId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'subject', 'level', 'summary', 'roomCode',
-          'simulationType', 'imageKey', 'teacherName', 'meetUri', 'meetCode',
-          'isCommonCore', 'commonCoreGroup', 'sharedRoomCode', 'aiAutoReplyEnabled',
-          'isPublished', 'updatedAt'
-        ])));
+        && (
+          isAdmin()
+          || (incoming().teacherId == existing().teacherId
+            && existing().teacherId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subject', 'level', 'summary', 'roomCode',
+              'simulationType', 'imageKey', 'teacherName', 'meetUri', 'meetCode',
+              'isCommonCore', 'commonCoreGroup', 'sharedRoomCode', 'aiAutoReplyEnabled',
+              'isPublished', 'updatedAt'
+            ]))
+        );
 
       allow delete: if isVerifiedUser()
         && isValidId(courseId)
@@ -938,7 +1059,7 @@ service cloud.firestore {
           && incoming().teacherId == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && (isAdmin() || isCourseTeacher(courseId));
+          && (isAdmin() || (canTeach() && isCourseTeacher(courseId)));
 
         allow update: if isVerifiedUser()
           && isValidId(courseId)
@@ -948,14 +1069,14 @@ service cloud.firestore {
           && incoming().teacherId == existing().teacherId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && (isAdmin() || (existing().teacherId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+          && (isAdmin() || (canTeach() && existing().teacherId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'startIso', 'endIso', 'meetUri', 'calendarEventId', 'calendarHtmlLink', 'updatedAt'
           ])));
 
         allow delete: if isVerifiedUser()
           && isValidId(courseId)
           && isValidId(sessionId)
-          && (isAdmin() || existing().teacherId == request.auth.uid);
+          && (isAdmin() || (canTeach() && existing().teacherId == request.auth.uid));
       }
 
       // Attendance / Roll Call sheets
@@ -1180,6 +1301,288 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
 
       allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /admins/{userId} (multi-admin RBAC — never self-assigned)
+    // -------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(userId)
+        && incoming().keys().hasOnly(['uid', 'email', 'displayName', 'promotedBy', 'updatedAt'])
+        && incoming().uid == userId;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /verificationDocs/{userId} (PRIVATE — never readable by students)
+    // -------------------------------------------------------------------------
+    match /verificationDocs/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().status == 'pending';
+      allow update: if isValidId(userId)
+        && (
+          isAdmin()
+          || (isVerifiedUser()
+            && isOwner(userId)
+            && incoming().uid == userId
+            && incoming().status == 'pending')
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /tutorProfiles/{userId} (public discovery, protected verified flag)
+    // -------------------------------------------------------------------------
+    match /tutorProfiles/{userId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().uid == userId
+        && incoming().isVerified == false;
+      allow update: if isValidId(userId)
+        && (
+          isAdmin()
+          || (isVerifiedUser()
+            && isOwner(userId)
+            && incoming().uid == existing().uid
+            && incoming().isVerified == existing().isVerified
+            && incoming().verificationStatus == existing().verificationStatus)
+          || (isVerifiedUser()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['avgRating', 'reviewCount', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /tutorReviews/{reviewId}
+    // -------------------------------------------------------------------------
+    match /tutorReviews/{reviewId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser()
+        && isValidId(reviewId)
+        && incoming().authorId == request.auth.uid
+        && incoming().stars is int && incoming().stars >= 1 && incoming().stars <= 5;
+      allow update, delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /vokamSessions/{sessionId} (real minutes, calls, disconnect logs)
+    // -------------------------------------------------------------------------
+    match /vokamSessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId);
+      allow list: if isAdmin()
+        || (isSignedIn() && resource.data.teacherId == request.auth.uid)
+        || (isSignedIn() && request.auth.uid in resource.data.studentIds);
+      allow create: if isVerifiedUser() && isValidId(sessionId) && (canTeach() || incoming().teacherId == request.auth.uid);
+      allow update: if isVerifiedUser() && isValidId(sessionId)
+        && (isAdmin() || existing().teacherId == request.auth.uid || isOwner(existing().teacherId));
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /parentLinks/{token} (no-account public get by exact secret token)
+    // -------------------------------------------------------------------------
+    match /parentLinks/{token} {
+      allow get: if isValidId(token);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.teacherId == request.auth.uid);
+      allow create, update: if isVerifiedUser() && isValidId(token)
+        && (isAdmin() || incoming().teacherId == request.auth.uid);
+      allow delete: if isAdmin() && isValidId(token);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /whatsappQueues/{queueId} (manual free sending queue)
+    // -------------------------------------------------------------------------
+    match /whatsappQueues/{queueId} {
+      allow get: if isSignedIn() && isValidId(queueId)
+        && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.teacherId == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(queueId)
+        && (isAdmin() || incoming().teacherId == request.auth.uid);
+      allow update: if isVerifiedUser() && isValidId(queueId)
+        && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow delete: if isAdmin() && isValidId(queueId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /escrowPayments/{paymentId} (Argent bloqué)
+    // -------------------------------------------------------------------------
+    match /escrowPayments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId)
+        && (isAdmin() || existing().studentId == request.auth.uid || existing().teacherId == request.auth.uid);
+      allow list: if isAdmin()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid)
+        || (isSignedIn() && resource.data.teacherId == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(paymentId)
+        && (incoming().studentId == request.auth.uid || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(paymentId)
+        && (
+          isAdmin()
+          || (existing().studentId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['parentConfirmed', 'status', 'disputeReason', 'updatedAt']))
+          || (existing().teacherId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['realMinutes', 'amountReleasedXaf', 'amountRefundXaf', 'status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(paymentId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /studyGroups/{groupId}, /bookings/{bookingId}
+    // -------------------------------------------------------------------------
+    match /studyGroups/{groupId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(groupId) && canTeach() && incoming().teacherId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(groupId)
+        && (isAdmin() || existing().teacherId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['enrolledStudentIds', 'enrolledStudentNames', 'waitlistStudentIds', 'parentWhatsappMap']));
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(groupId) && existing().teacherId == request.auth.uid);
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId)
+        && (isAdmin() || existing().studentId == request.auth.uid || existing().teacherId == request.auth.uid);
+      allow list: if isAdmin()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid)
+        || (isSignedIn() && resource.data.teacherId == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(bookingId) && incoming().studentId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(bookingId)
+        && (isAdmin() || existing().teacherId == request.auth.uid || existing().studentId == request.auth.uid);
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /practicalTrainings, /workshops, /studentProjects, /certificates
+    // -------------------------------------------------------------------------
+    match /practicalTrainings/{trainingId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(trainingId) && canTeach();
+      allow update: if isVerifiedUser() && isValidId(trainingId)
+        && (isAdmin() || existing().teacherId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['enrolledCount']));
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(trainingId) && existing().teacherId == request.auth.uid);
+    }
+
+    match /workshops/{workshopId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(workshopId) && canTeach();
+      allow update: if isVerifiedUser() && isValidId(workshopId)
+        && (isAdmin() || existing().teacherId == request.auth.uid
+          || incoming().diff(existing()).affectedKeys().hasOnly(['registeredIds']));
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(workshopId) && existing().teacherId == request.auth.uid);
+    }
+
+    match /studentProjects/{projectId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(projectId) && incoming().studentId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(projectId)
+        && (isAdmin() || canTeach() || existing().studentId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(projectId) && existing().studentId == request.auth.uid);
+    }
+
+    // Public exact-code certificate verification
+    match /certificates/{certCode} {
+      allow get: if isValidId(certCode);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid) || canTeach();
+      allow create: if isVerifiedUser() && isValidId(certCode) && (isAdmin() || canTeach() || incoming().studentId == request.auth.uid);
+      allow update, delete: if isAdmin() && isValidId(certCode);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /concoursItems, /mockAttempts
+    // -------------------------------------------------------------------------
+    match /concoursItems/{concoursId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(concoursId);
+    }
+
+    match /mockAttempts/{attemptId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(attemptId) && incoming().userId == request.auth.uid;
+      allow update, delete: if isAdmin() && isValidId(attemptId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /homeworkItems, /homeworkSubmissions, /finalExams, /finalExamAttempts
+    // -------------------------------------------------------------------------
+    match /homeworkItems/{homeworkId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(homeworkId) && canTeach();
+      allow update: if isVerifiedUser() && isValidId(homeworkId)
+        && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(homeworkId) && existing().teacherId == request.auth.uid);
+    }
+
+    match /homeworkSubmissions/{subId} {
+      allow get: if isSignedIn() && isValidId(subId)
+        && (isAdmin() || canTeach() || existing().studentId == request.auth.uid);
+      allow list: if isAdmin() || canTeach()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(subId) && incoming().studentId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(subId)
+        && (isAdmin() || canTeach() || existing().studentId == request.auth.uid);
+      allow delete: if isAdmin() && isValidId(subId);
+    }
+
+    match /finalExams/{examId} {
+      allow get, list: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(examId) && canTeach();
+      allow update: if isVerifiedUser() && isValidId(examId)
+        && (isAdmin() || existing().teacherId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && isValidId(examId) && existing().teacherId == request.auth.uid);
+    }
+
+    match /finalExamAttempts/{attemptId} {
+      allow get: if isSignedIn() && isValidId(attemptId)
+        && (isAdmin() || canTeach() || existing().studentId == request.auth.uid);
+      allow list: if isAdmin() || canTeach()
+        || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(attemptId) && incoming().studentId == request.auth.uid;
+      allow update: if isVerifiedUser() && isValidId(attemptId)
+        && (isAdmin() || canTeach() || existing().studentId == request.auth.uid);
+      allow delete: if isAdmin() && isValidId(attemptId);
+    }
+
+    // -------------------------------------------------------------------------
+    // VOKAM: /childProfiles, /vokamReports, /vokamAnnouncements, /platformSettings, /adminLogs
+    // -------------------------------------------------------------------------
+    match /childProfiles/{childId} {
+      allow get: if isSignedIn() && isValidId(childId) && (isAdmin() || existing().parentUid == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.parentUid == request.auth.uid);
+      allow create: if isVerifiedUser() && isValidId(childId) && incoming().parentUid == request.auth.uid;
+      allow update, delete: if isVerifiedUser() && isValidId(childId)
+        && (isAdmin() || existing().parentUid == request.auth.uid);
+    }
+
+    match /vokamReports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(reportId) && incoming().reporterUid == request.auth.uid;
+      allow update, delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /vokamAnnouncements/{annId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(annId);
+    }
+
+    match /platformSettings/{settingId} {
+      allow get: if true;
+      allow list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /adminLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
     }
   }
 }

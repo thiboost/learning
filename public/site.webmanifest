@@ -1,24 +1,17 @@
 {
-  "name": "SaVoir — Cours en ligne et devoirs en direct",
-  "short_name": "SaVoir",
-  "description": "Plateforme de cours en ligne : IA, programmation et montage vidéo avec visioconférence, flashcards IA, gamification et suivi Mobile Money.",
+  "name": "Vokam",
+  "short_name": "Vokam",
+  "description": "Même sans internet, le cours continue, et vous ne payez que le temps enseigné.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090D16",
-  "theme_color": "#1D4ED8",
-  "lang": "fr",
+  "background_color": "#F5F6FB",
+  "theme_color": "#2563EB",
   "icons": [
     {
-      "src": "/savoir-icon.svg",
+      "src": "/vokam-icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/savoir-icon.jpg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any"
     }
   ]
 }

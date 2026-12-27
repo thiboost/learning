@@ -973,7 +973,7 @@ export function AssignmentsView({
                         <span className="text-xs text-slate-500">
                           {mySubmission
                             ? `Dernier envoi : ${formatShortTime(mySubmission.updatedAt)}`
-                            : 'Brouillon local non envoyé'}
+                            : 'Brouillon non envoyé'}
                         </span>
                         <button
                           type="submit"

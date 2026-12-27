@@ -1,6 +1,6 @@
 {
-  "name": "SaVoir",
-  "description": "Plateforme de cours en ligne avec visioconférence, tableau blanc partagé, devoirs en direct, remise d'exercices et correction par l'enseignant.",
+  "name": "Vokam",
+  "description": "Même sans internet, le cours continue, et vous ne payez que le temps enseigné. Répétitions scolaires, formations pratiques et prépa concours avec visio, continuité par appel, suivi parent WhatsApp et assistant IA.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

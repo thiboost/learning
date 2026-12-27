@@ -1,13 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Award,
+  BadgeCheck,
   BookOpen,
   Calendar,
   ClipboardCheck,
+  ClipboardList,
+  GraduationCap,
   Home,
   Layers,
   LogOut,
   Menu,
   MessageSquare,
+  MessageSquareShare,
   Search,
   Settings,
   Shield,
@@ -16,13 +21,15 @@ import {
   Trophy,
   UserCheck,
   UserPlus,
+  Users,
   Video,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
 import { ThemeProvider } from './lib/ThemeContext';
-import { LanguageProvider } from './contexts/LanguageContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SiteFooter } from './components/SiteFooter';
 import { OverviewView } from './components/OverviewView';
@@ -38,15 +45,31 @@ import { AssignmentsView } from './components/AssignmentsView';
 import { GradebookView } from './components/GradebookView';
 import { AttendanceView } from './components/AttendanceView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { VokamAdminView } from './components/VokamAdminView';
+import { TutoringAndGroupsView } from './components/TutoringAndGroupsView';
+import { PracticalCoursesView } from './components/PracticalCoursesView';
+import { ConcoursPrepView } from './components/ConcoursPrepView';
+import { TeachersDiscoveryView } from './components/TeachersDiscoveryView';
+import { HomeworkAndExamsView } from './components/HomeworkAndExamsView';
+import { EscrowPaymentsView } from './components/EscrowPaymentsView';
+import { FamilyProfilesView } from './components/FamilyProfilesView';
+import { WhatsAppQueueView } from './components/WhatsAppQueueView';
+import { CertificateVerifyPage } from './components/CertificateVerifyPage';
+import { ParentTrackingPage } from './components/ParentTrackingPage';
+import { LanguageToggle } from './components/LanguageToggle';
 import { StudentRegistrationView } from './components/StudentRegistrationView';
+import { TeacherOnboardingView } from './components/TeacherOnboardingView';
 import { SettingsView } from './components/SettingsView';
 import { LevelTestModal } from './components/LevelTestModal';
 import { PatternLockPad } from './components/PatternLockPad';
 import { NotificationsPanel } from './components/NotificationsPanel';
-import { SaVoirLogo } from './components/SaVoirLogo';
+import { VokamLogo as SaVoirLogo } from './components/VokamLogo';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { fetchCourses, seedSampleCurriculum } from './lib/classroomService';
+import { fetchMyWhatsAppQueues, loadQueueSnapshotLocally } from './lib/whatsappQueueService';
+import { DEFAULT_PLATFORM_SETTINGS, fetchPlatformSettings } from './lib/vokamService';
+import type { VokamPlatformSettings, WhatsAppQueue } from './types/vokam';
 import {
   fetchMyEnrolledCourseIds,
   fetchMyRegistration,
@@ -59,47 +82,74 @@ import {
   verifyPatternSequence,
 } from './lib/securityPatternService';
 import { fetchMyLevelTest } from './lib/levelTestService';
+import { fetchMyTeacherRecord, normalizeInviteCode } from './lib/teacherInviteService';
 import { getInitials, getReadableError } from './lib/validation';
 import type {
   Course,
   NavTab,
   SpotlightLesson,
   StudentRegistration,
+  TeacherRecord,
   UserSecurityPattern,
 } from './types';
 
+type NavGroup = 'discover' | 'study' | 'family' | 'account';
+
 interface NavItemDef {
   id: NavTab;
+  group: NavGroup;
   label: string;
+  labelEn: string;
   shortLabel: string;
+  shortLabelEn: string;
   Icon: React.FC<{ className?: string }>;
   teacherOnly?: boolean;
   adminOnly?: boolean;
   studentOnly?: boolean;
 }
 
+const GROUP_LABELS: Record<NavGroup, { fr: string; en: string }> = {
+  discover: { fr: 'Découvrir', en: 'Discover' },
+  study: { fr: 'Apprendre', en: 'Learn' },
+  family: { fr: 'Suivi & Famille', en: 'Tracking & Family' },
+  account: { fr: 'Compte', en: 'Account' },
+};
+
 const ALL_NAV_ITEMS: NavItemDef[] = [
-  { id: 'overview', label: 'Aperçu', shortLabel: 'Aperçu', Icon: Home },
-  { id: 'registration', label: 'Mon inscription', shortLabel: 'Inscription', Icon: UserPlus, studentOnly: true },
-  { id: 'courses', label: 'Cours', shortLabel: 'Cours', Icon: BookOpen },
-  { id: 'video', label: 'Visio', shortLabel: 'Visio', Icon: Video },
-  { id: 'ai', label: 'Savoir IA', shortLabel: 'IA', Icon: Sparkles },
-  { id: 'flashcards', label: 'Flashcards IA', shortLabel: 'Cartes', Icon: Layers },
-  { id: 'progress', label: 'Progression', shortLabel: 'XP', Icon: Trophy },
-  { id: 'billing', label: 'Offres & MoMo', shortLabel: 'Offres', Icon: Wallet },
-  { id: 'assignments', label: 'Devoirs', shortLabel: 'Devoirs', Icon: ClipboardCheck },
-  { id: 'messages', label: 'Messages', shortLabel: 'Chat', Icon: MessageSquare },
-  { id: 'calendar', label: 'Calendrier', shortLabel: 'Agenda', Icon: Calendar },
-  { id: 'gradebook', label: 'Notes', shortLabel: 'Notes', Icon: Table2 },
-  { id: 'attendance', label: 'Présence', shortLabel: 'Appel', Icon: UserCheck, teacherOnly: true },
-  { id: 'admin', label: 'Administration', shortLabel: 'Admin', Icon: Shield, adminOnly: true },
-  { id: 'settings', label: 'Paramètres', shortLabel: 'Réglages', Icon: Settings },
+  { id: 'overview', group: 'discover', label: 'Accueil', labelEn: 'Home', shortLabel: 'Accueil', shortLabelEn: 'Home', Icon: Home },
+  { id: 'tutoring', group: 'discover', label: 'Répétitions', labelEn: 'Tutoring', shortLabel: 'Répét.', shortLabelEn: 'Tutoring', Icon: GraduationCap },
+  { id: 'trainings', group: 'discover', label: 'Formations', labelEn: 'Trainings', shortLabel: 'Pratique', shortLabelEn: 'Skills', Icon: Wrench },
+  { id: 'concours', group: 'discover', label: 'Prépa concours', labelEn: 'Exam prep', shortLabel: 'Concours', shortLabelEn: 'Exams', Icon: Award },
+  { id: 'teachers', group: 'discover', label: 'Enseignants', labelEn: 'Teachers', shortLabel: 'Profs', shortLabelEn: 'Tutors', Icon: BadgeCheck },
+
+  { id: 'courses', group: 'study', label: 'Mes cours', labelEn: 'My courses', shortLabel: 'Cours', shortLabelEn: 'Courses', Icon: BookOpen },
+  { id: 'video', group: 'study', label: 'Visio en direct', labelEn: 'Live video', shortLabel: 'Visio', shortLabelEn: 'Live', Icon: Video },
+  { id: 'ai', group: 'study', label: 'Assistant IA', labelEn: 'AI assistant', shortLabel: 'IA', shortLabelEn: 'AI', Icon: Sparkles },
+  { id: 'homework', group: 'study', label: 'Devoirs & Examens', labelEn: 'Homework & Exams', shortLabel: 'Devoirs', shortLabelEn: 'Tasks', Icon: ClipboardList },
+  { id: 'flashcards', group: 'study', label: 'Flashcards', labelEn: 'Flashcards', shortLabel: 'Cartes', shortLabelEn: 'Cards', Icon: Layers },
+  { id: 'progress', group: 'study', label: 'Progression', labelEn: 'Progress', shortLabel: 'XP', shortLabelEn: 'XP', Icon: Trophy },
+  { id: 'assignments', group: 'study', label: 'Exercices live', labelEn: 'Live exercises', shortLabel: 'Live', shortLabelEn: 'Drills', Icon: ClipboardCheck },
+
+  { id: 'family', group: 'family', label: 'Famille & Enfants', labelEn: 'Family & Kids', shortLabel: 'Famille', shortLabelEn: 'Family', Icon: Users },
+  { id: 'queue', group: 'family', label: 'File WhatsApp', labelEn: 'WhatsApp queue', shortLabel: 'WhatsApp', shortLabelEn: 'WhatsApp', Icon: MessageSquareShare },
+  { id: 'calendar', group: 'family', label: 'Calendrier', labelEn: 'Schedule', shortLabel: 'Agenda', shortLabelEn: 'Dates', Icon: Calendar },
+  { id: 'messages', group: 'family', label: 'Messages', labelEn: 'Messages', shortLabel: 'Chat', shortLabelEn: 'Chat', Icon: MessageSquare },
+  { id: 'gradebook', group: 'family', label: 'Notes', labelEn: 'Grades', shortLabel: 'Notes', shortLabelEn: 'Grades', Icon: Table2 },
+  { id: 'attendance', group: 'family', label: 'Présence', labelEn: 'Attendance', shortLabel: 'Appel', shortLabelEn: 'Roll', Icon: UserCheck, teacherOnly: true },
+
+  { id: 'registration', group: 'account', label: 'Mon inscription', labelEn: 'Enrollment', shortLabel: 'Inscription', shortLabelEn: 'Enroll', Icon: UserPlus, studentOnly: true },
+  { id: 'escrow', group: 'account', label: 'Paiements sécurisés', labelEn: 'Protected escrow', shortLabel: 'Paiements', shortLabelEn: 'Escrow', Icon: Wallet },
+  { id: 'billing', group: 'account', label: 'Offres & MoMo', labelEn: 'Plans & MoMo', shortLabel: 'Offres', shortLabelEn: 'Plans', Icon: Wallet },
+  { id: 'admin', group: 'account', label: 'Administration', labelEn: 'Admin console', shortLabel: 'Admin', shortLabelEn: 'Admin', Icon: Shield, adminOnly: true },
+  { id: 'settings', group: 'account', label: 'Paramètres', labelEn: 'Settings', shortLabel: 'Réglages', shortLabelEn: 'Settings', Icon: Settings },
 ];
 
-const MOBILE_PRIMARY_IDS: NavTab[] = ['overview', 'courses', 'video', 'ai'];
-const PENDING_INVITE_KEY = 'savoir_pending_invite';
+const MOBILE_PRIMARY_IDS: NavTab[] = ['overview', 'tutoring', 'video', 'ai'];
+const PENDING_INVITE_KEY = 'vokam_pending_invite';
+const PENDING_TEACHER_INVITE_KEY = 'vokam_pending_teacher_invite';
 
 function ClassroomShell() {
+  const { lang, t } = useLanguage();
   const {
     user,
     profile,
@@ -114,8 +164,32 @@ function ClassroomShell() {
     clearMeetAccessToken,
     loginWithGoogle,
     logout,
+    refreshProfile,
+    saveUserLanguage,
     authError,
   } = useAuth();
+
+  const [publicCertCode, setPublicCertCode] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('cert');
+    } catch {
+      return null;
+    }
+  });
+  const [publicParentToken, setPublicParentToken] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('parent');
+    } catch {
+      return null;
+    }
+  });
+  const [selectedTrainingCategory, setSelectedTrainingCategory] = useState<string | undefined>(undefined);
+  const [concoursAiContext, setConcoursAiContext] = useState('');
+  const [examActive, setExamActive] = useState(false);
+  const [activeQueue, setActiveQueue] = useState<WhatsAppQueue | null>(() => loadQueueSnapshotLocally());
+  const [myQueues, setMyQueues] = useState<WhatsAppQueue[]>([]);
+  const [platformSettings, setPlatformSettings] = useState<VokamPlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
+  const [adminSubView, setAdminSubView] = useState<'vokam' | 'legacy'>('vokam');
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -137,6 +211,16 @@ function ClassroomShell() {
   const [levelTestCourse, setLevelTestCourse] = useState<Course | null>(null);
   const [pendingFlashcardLessonId, setPendingFlashcardLessonId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [teacherRecord, setTeacherRecord] = useState<TeacherRecord | null>(null);
+  const [teacherRecordLoaded, setTeacherRecordLoaded] = useState(false);
+  const [pendingTeacherInviteCode, setPendingTeacherInviteCode] = useState<string>(() => {
+    try {
+      return window.sessionStorage.getItem(PENDING_TEACHER_INVITE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [showTeacherInviteForm, setShowTeacherInviteForm] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -149,6 +233,31 @@ function ClassroomShell() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  useEffect(() => {
+    void fetchPlatformSettings().then(setPlatformSettings);
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    void fetchMyWhatsAppQueues(user.uid).then((list) => {
+      setMyQueues(list);
+      const cached = loadQueueSnapshotLocally();
+      if (cached && cached.recipients.some((r) => r.status !== 'sent')) {
+        setActiveQueue(cached);
+      } else if (!activeQueue) {
+        const pending = list.find((q) => q.status === 'active');
+        if (pending) setActiveQueue(pending);
+      }
+    });
+  }, [user?.uid]);
+
+  const handleOpenQueue = (queue: WhatsAppQueue) => {
+    setActiveQueue(queue);
+    setMyQueues((prev) => [queue, ...prev.filter((q) => q.id !== queue.id)]);
+    setActiveTab('queue');
+    setMobileMoreOpen(false);
+  };
+
   const displayName = registration?.fullName || profile?.displayName || user?.displayName || 'Participant';
   const effectiveIsAdmin = isAdmin && !previewAsStudent;
 
@@ -159,11 +268,13 @@ function ClassroomShell() {
     return true;
   });
 
-  // Capture shareable invite query params (?join=ROOMCODE&mode=video|messages)
+  // Capture shareable invite query params (?join=ROOMCODE&mode=video|messages or ?teacherInvite=CODE)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinCode = params.get('join')?.trim().toUpperCase();
     const rawMode = params.get('mode');
+    const teacherInviteParam = params.get('teacherInvite');
+    let changed = false;
     if (joinCode) {
       const mode: 'video' | 'messages' = rawMode === 'messages' ? 'messages' : 'video';
       try {
@@ -174,6 +285,21 @@ function ClassroomShell() {
       } catch {
         // Ignore storage error
       }
+      changed = true;
+    }
+    if (teacherInviteParam) {
+      const clean = normalizeInviteCode(teacherInviteParam);
+      if (clean) {
+        try {
+          window.sessionStorage.setItem(PENDING_TEACHER_INVITE_KEY, clean);
+        } catch {
+          // Ignore storage error
+        }
+        setPendingTeacherInviteCode(clean);
+      }
+      changed = true;
+    }
+    if (changed) {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -229,6 +355,30 @@ function ClassroomShell() {
       void loadCourses();
     }
   }, [authReady, user, loadCourses]);
+
+  // Load teacher onboarding record for non-admin teacher accounts
+  useEffect(() => {
+    if (!authReady || !user || !isTeacherAccount || isAdmin) {
+      setTeacherRecord(null);
+      setTeacherRecordLoaded(true);
+      return;
+    }
+    let cancelled = false;
+    setTeacherRecordLoaded(false);
+    fetchMyTeacherRecord(user.uid)
+      .then((rec) => {
+        if (!cancelled) setTeacherRecord(rec);
+      })
+      .catch(() => {
+        if (!cancelled) setTeacherRecord(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTeacherRecordLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, isTeacherAccount, isAdmin]);
 
   // Load drawing pattern security settings for this signed-in user
   useEffect(() => {
@@ -376,39 +526,89 @@ function ClassroomShell() {
     setActiveTab(target);
   };
 
+  if (publicCertCode) {
+    return (
+      <CertificateVerifyPage
+        certCode={publicCertCode}
+        onBackHome={() => {
+          setPublicCertCode(null);
+          window.history.replaceState({}, '', window.location.pathname);
+        }}
+      />
+    );
+  }
+
+  if (publicParentToken) {
+    return (
+      <ParentTrackingPage
+        token={publicParentToken}
+        onBackHome={() => {
+          setPublicParentToken(null);
+          window.history.replaceState({}, '', window.location.pathname);
+        }}
+      />
+    );
+  }
+
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex flex-col items-center justify-center gap-4 p-6">
+      <div className="min-h-screen bg-[#F6F7FB] dark:bg-[#090C16] flex flex-col items-center justify-center gap-4 p-6">
         <SaVoirLogo size="lg" />
-        <p className="text-sm text-slate-500">Chargement…</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">{t('Chargement…', 'Loading…')}</p>
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] text-[#0B1220] flex flex-col">
-        <header className="sticky top-0 z-30 bg-[#F4F6F9]/92 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
-            <SaVoirLogo size="md" />
-            <div className="flex items-center gap-2">
+      <div className="min-h-screen bg-[#F6F7FB] dark:bg-[#090C16] text-[#0E1325] dark:text-[#F1F4FA] flex flex-col">
+        <header className="sticky top-0 z-30 bg-[#F6F7FB]/90 dark:bg-[#090C16]/90 backdrop-blur-md border-b border-[#E3E6F0] dark:border-[#222B45]">
+          <div className="max-w-7xl mx-auto px-3 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-8">
+            <a href="#top" className="shrink-0" aria-label="Vokam">
+              <SaVoirLogo size="md" showText={false} className="min-[375px]:hidden" />
+              <SaVoirLogo size="md" className="hidden min-[375px]:inline-flex" />
+            </a>
+
+            <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300">
+              <a href="#pillars" className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+                {t('Répétitions', 'Tutoring')}
+              </a>
+              <a href="#categories" className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+                {t('Formations', 'Skills')}
+              </a>
+              <a href="#continuity" className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+                {t('Continuité appel', 'Call continuity')}
+              </a>
+              <a href="#trust" className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+                {t('Familles', 'Families')}
+              </a>
+            </nav>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageToggle compact onAfterChange={(next) => { if (user) void saveUserLanguage(next); }} />
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                aria-label="Rechercher sur Internet et Savoir IA"
-                className="inline-flex items-center gap-2 min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-blue-500 transition-colors cursor-pointer"
+                aria-label={t('Rechercher sur Internet et Assistant IA Vokam', 'Search Web & Vokam AI')}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#111626] text-slate-600 dark:text-slate-300 hover:border-blue-500 transition-colors cursor-pointer shrink-0"
               >
-                <Search className="w-4 h-4 text-blue-700 dark:text-blue-400" />
-                <span className="hidden sm:inline">Rechercher (Web &amp; IA)</span>
+                <Search className="w-4 h-4" />
               </button>
               <ThemeToggleButton compact />
+              <button
+                type="button"
+                onClick={() => void loginWithGoogle()}
+                className="hidden sm:inline-flex items-center justify-center px-4 h-9 rounded-lg bg-blue-700 hover:bg-blue-800 dark:bg-violet-600 dark:hover:bg-violet-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {t('Connexion', 'Sign in')}
+              </button>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 animate-fade-in-up">
+        <main id="top" className="flex-1 max-w-7xl w-full mx-auto px-5 sm:px-8 py-6 sm:py-10 animate-fade-in-up">
           {authError && (
-            <div className="mb-6 px-4 py-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl">
+            <div className="mb-6 px-4 py-3 text-sm text-red-800 dark:text-red-200 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-xl">
               {authError}
             </div>
           )}
@@ -418,6 +618,7 @@ function ClassroomShell() {
             effectiveRole="student"
             courses={[]}
             onNavigate={handleNavigate}
+            onSelectCategory={(cat) => setSelectedTrainingCategory(cat)}
             onSelectCourseAndOpen={handleSelectCourseAndOpen}
             onLogin={() => void loginWithGoogle()}
             onSeedSample={handleSeedSample}
@@ -453,21 +654,21 @@ function ClassroomShell() {
         setPatternUnlockError('Schéma incorrect. Réessayez.');
       }
     } catch {
-      setPatternUnlockError('Impossible de vérifier le schéma sur cet appareil. Réessayez.');
+      setPatternUnlockError('Impossible de vérifier le schéma. Réessayez.');
     }
   };
 
   if (securityLoaded && securityPattern?.patternEnabled && securityPattern?.patternHash && !patternUnlocked) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] dark:bg-slate-950 flex flex-col items-center justify-center p-6">
-        <div className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-6 space-y-5 text-center">
+      <div className="min-h-screen bg-[#F6F7FB] dark:bg-[#090C16] flex flex-col items-center justify-center p-6">
+        <div className="w-full max-w-sm rounded-2xl border border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#111626] p-6 space-y-5 text-center">
           <div className="flex justify-center">
             <SaVoirLogo size="md" />
           </div>
           <PatternLockPad
             mode="verify"
-            title="Déverrouillez votre espace SaVoir"
-            subtitle={`Bonjour ${displayName}. Tracez votre schéma personnel pour continuer.`}
+            title={t('Déverrouillez votre espace Vokam', 'Unlock your Vokam workspace')}
+            subtitle={t(`Bonjour ${displayName}. Tracez votre schéma personnel pour continuer.`, `Hello ${displayName}. Draw your pattern to continue.`)}
             error={patternUnlockError}
             onComplete={(pat) => void handleVerifyPatternUnlock(pat)}
           />
@@ -487,74 +688,150 @@ function ClassroomShell() {
     );
   }
 
+  const needsTeacherOnboarding =
+    !isAdmin && isTeacherAccount && teacherRecordLoaded && !teacherRecord?.onboardingCompleted;
+  const shouldShowTeacherInviteScreen =
+    !isAdmin &&
+    (needsTeacherOnboarding ||
+      showTeacherInviteForm ||
+      (Boolean(pendingTeacherInviteCode) && !isTeacherAccount));
+
+  if (shouldShowTeacherInviteScreen) {
+    return (
+      <div className="min-h-screen bg-[#F4F6F9] dark:bg-slate-950 text-[#0B1220] dark:text-slate-100 flex flex-col">
+        <header className="sticky top-0 z-30 bg-[#F4F6F9]/92 dark:bg-slate-950/92 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+          <div className="max-w-4xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+            <SaVoirLogo size="md" />
+            <div className="flex items-center gap-2">
+              <ThemeToggleButton compact />
+              <button
+                type="button"
+                onClick={() => {
+                  clearPatternUnlockedInSession(user.uid);
+                  void logout();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Déconnexion
+              </button>
+            </div>
+          </div>
+        </header>
+        <main className="flex-1 w-full max-w-4xl mx-auto px-5 py-8 sm:py-12">
+          <TeacherOnboardingView
+            userId={user.uid}
+            defaultDisplayName={displayName}
+            initialInviteCode={pendingTeacherInviteCode}
+            existingRecord={teacherRecord}
+            onCompleted={(record) => {
+              setTeacherRecord(record);
+              setTeacherRecordLoaded(true);
+              setPendingTeacherInviteCode('');
+              setShowTeacherInviteForm(false);
+              try {
+                window.sessionStorage.removeItem(PENDING_TEACHER_INVITE_KEY);
+              } catch {
+                // ignore
+              }
+              void refreshProfile().then(() => loadCourses());
+              setInviteNotice('Votre compte enseignant est activé ! Vous pouvez maintenant enseigner.');
+              setActiveTab('courses');
+            }}
+            onCancel={
+              needsTeacherOnboarding
+                ? undefined
+                : () => {
+                    setPendingTeacherInviteCode('');
+                    setShowTeacherInviteForm(false);
+                    try {
+                      window.sessionStorage.removeItem(PENDING_TEACHER_INVITE_KEY);
+                    } catch {
+                      // ignore
+                    }
+                  }
+            }
+          />
+        </main>
+        <SiteFooter variant="app" />
+      </div>
+    );
+  }
+
   const mobilePrimaryItems = visibleNavItems.filter((item) => MOBILE_PRIMARY_IDS.includes(item.id));
   const mobileSecondaryItems = visibleNavItems.filter((item) => !MOBILE_PRIMARY_IDS.includes(item.id));
   const isSecondaryActive = mobileSecondaryItems.some((item) => item.id === activeTab);
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-[#0B1220] flex">
+    <div className="min-h-screen bg-[#F6F7FB] dark:bg-[#090C16] text-[#0E1325] dark:text-[#F1F4FA] flex">
       {/* DESKTOP SIDEBAR RAIL */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen print:hidden">
-        <div className="px-6 h-16 flex items-center border-b border-slate-100">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white dark:bg-[#111626] border-r border-[#E3E6F0] dark:border-[#222B45] sticky top-0 h-screen print:hidden">
+        <div className="px-5 h-16 flex items-center justify-between border-b border-[#E3E6F0]/80 dark:border-[#222B45]">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            aria-label="Accueil SaVoir"
+            aria-label={t('Accueil Vokam', 'Vokam Home')}
+            className="cursor-pointer"
           >
             <SaVoirLogo size="md" />
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Navigation principale">
+        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label={t('Navigation principale', 'Main navigation')}>
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/70 hover:border-blue-500 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-[#F6F7FB] dark:bg-[#182036] hover:border-blue-500 dark:hover:border-violet-500 text-xs font-medium text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
           >
             <span className="inline-flex items-center gap-2 truncate">
-              <Search className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" />
-              <span className="truncate">Rechercher (Web &amp; IA)</span>
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="truncate">{t('Rechercher…', 'Search…')}</span>
             </span>
-            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-400 shrink-0">
+            <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white dark:bg-[#0E1325] border border-[#E3E6F0] dark:border-[#222B45] text-slate-400 shrink-0">
               ⌘K
             </kbd>
           </button>
-          {visibleNavItems.map(({ id, label, Icon }) => {
-            const active = activeTab === id;
+
+          {(['discover', 'study', 'family', 'account'] as NavGroup[]).map((groupKey) => {
+            const groupItems = visibleNavItems.filter((item) => item.group === groupKey);
+            if (groupItems.length === 0) return null;
             return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => handleNavigate(id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-blue-50 text-blue-800'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px] shrink-0" />
-                <span>{label}</span>
-              </button>
+              <div key={groupKey} className="space-y-0.5">
+                <p className="px-3 pb-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                  {lang === 'en' ? GROUP_LABELS[groupKey].en : GROUP_LABELS[groupKey].fr}
+                </p>
+                {groupItems.map(({ id, label, labelEn, Icon }) => {
+                  const active = activeTab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleNavigate(id)}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-blue-50 dark:bg-violet-950/50 text-blue-800 dark:text-violet-200 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-[#F6F7FB] dark:hover:bg-[#182036] hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-700 dark:text-violet-400' : ''}`} />
+                      <span className="truncate">{lang === 'en' ? labelEn : label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
 
-          <div className="pt-3 mt-3 border-t border-slate-100">
-            <NotificationsPanel
-              userId={user.uid}
-              onNavigateTab={handleNavigate}
-              variant="sidebar"
-            />
-          </div>
-
-          {/* Course switcher in sidebar */}
           {accessibleCourses.length > 0 && (
-            <div className="pt-5 mt-3 border-t border-slate-100 px-2 space-y-2">
-              <p className="text-[11px] font-medium text-slate-400 px-1.5">Cours actif</p>
+            <div className="pt-3 border-t border-[#E3E6F0]/80 dark:border-[#222B45] px-1 space-y-1.5">
+              <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 px-2">
+                {t('Cours actif', 'Active course')}
+              </p>
               <select
-                aria-label="Cours actif"
+                aria-label={t('Cours actif', 'Active course')}
                 value={activeCourse?.id || ''}
                 onChange={(e) => setSelectedCourseId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-[#F4F6F9] px-3 py-2 text-xs font-medium text-slate-800"
+                className="w-full rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-[#F6F7FB] dark:bg-[#182036] px-2.5 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
               >
                 {accessibleCourses.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -565,122 +842,116 @@ function ClassroomShell() {
             </div>
           )}
 
-          {/* Teacher role preview toggle */}
           {isTeacherAccount && (
-            <div className="pt-5 px-2 space-y-2">
-              <p className="text-[11px] font-medium text-slate-400 px-1.5">Point de vue</p>
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl">
+            <div className="pt-2 px-1 space-y-1.5">
+              <p className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 px-2">
+                {t('Point de vue', 'View as')}
+              </p>
+              <div className="grid grid-cols-2 gap-1 p-0.5 bg-[#EFF1F8] dark:bg-[#182036] border border-[#E3E6F0] dark:border-[#222B45] rounded-lg">
                 <button
                   type="button"
                   onClick={() => setPreviewAsStudent(false)}
-                  className={`py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                    !previewAsStudent ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                    !previewAsStudent ? 'bg-white dark:bg-[#0E1325] text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  Prof
+                  {t('Prof', 'Teacher')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewAsStudent(true)}
-                  className={`py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                    previewAsStudent ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                  className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                    previewAsStudent ? 'bg-white dark:bg-[#0E1325] text-slate-900 dark:text-white shadow-xs' : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  Étudiant
+                  {t('Élève', 'Student')}
                 </button>
               </div>
             </div>
           )}
         </nav>
 
-        {/* User footer with theme toggle */}
-        <div className="p-4 border-t border-slate-100 space-y-3">
-          <ThemeToggleButton className="w-full justify-center" />
+        {/* User footer with theme + language toggles */}
+        <div className="p-3.5 border-t border-[#E3E6F0] dark:border-[#222B45] space-y-3 bg-[#FAFBFD] dark:bg-[#0D111E]">
+          <div className="flex items-center gap-2">
+            <LanguageToggle compact onAfterChange={(next) => void saveUserLanguage(next)} />
+            <ThemeToggleButton className="flex-1 justify-center" />
+          </div>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-full bg-slate-900 dark:bg-blue-700 text-white flex items-center justify-center text-xs font-semibold shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-700 to-violet-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
                 {getInitials(displayName)}
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 truncate">{displayName}</p>
-                <p className="text-[11px] font-medium text-blue-700 dark:text-blue-400">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{displayName}</p>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
                   {isAdmin && !previewAsStudent
-                    ? 'Espace Administration'
+                    ? t('Administration', 'Admin')
                     : effectiveRole === 'teacher'
-                      ? 'Espace Enseignant'
-                      : 'Espace Étudiant'}
+                      ? t('Enseignant', 'Teacher')
+                      : t('Apprenant', 'Learner')}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                title="Déconnexion"
-                aria-label="Déconnexion"
-                onClick={() => {
-                  clearPatternUnlockedInSession(user.uid);
-                  void logout();
-                }}
-                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              title={t('Déconnexion', 'Sign out')}
+              aria-label={t('Déconnexion', 'Sign out')}
+              onClick={() => {
+                clearPatternUnlockedInSession(user.uid);
+                void logout();
+              }}
+              className="w-8 h-8 inline-flex items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-[#182036] rounded-lg cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </aside>
 
       {/* CONTENT COLUMN */}
       <div className="flex-1 min-w-0 flex flex-col overflow-x-clip">
-        {/* MOBILE COMPACT TOP BAR (56px) */}
-        <header className="lg:hidden sticky top-0 z-30 h-14 bg-white/92 backdrop-blur-md border-b border-slate-200 px-4 flex items-center justify-between gap-3 print:hidden">
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            aria-label="Accueil SaVoir"
-          >
-            <SaVoirLogo size="sm" />
-          </button>
-
-          <div className="flex items-center gap-1">
-            {isTeacherAccount && (
-              <button
-                type="button"
-                onClick={() => setPreviewAsStudent(!previewAsStudent)}
-                className="min-h-[36px] px-2.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 text-slate-800 whitespace-nowrap"
-              >
-                {previewAsStudent ? 'Étudiant' : 'Prof'}
-              </button>
-            )}
+        {/* UNIFIED RESPONSIVE TOP BAR (56px) — ONE single dedicated Notifications button */}
+        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-[#111626]/95 backdrop-blur-md border-b border-[#E3E6F0] dark:border-[#222B45] px-2.5 sm:px-6 lg:px-10 flex items-center justify-between gap-1.5 sm:gap-4 print:hidden">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="Rechercher sur Internet et Savoir IA"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+              onClick={() => setActiveTab('overview')}
+              aria-label={t('Accueil Vokam', 'Vokam Home')}
+              className="lg:hidden cursor-pointer shrink-0"
             >
-              <Search className="w-4 h-4" />
+              <SaVoirLogo size="sm" showText={false} className="min-[375px]:hidden" />
+              <SaVoirLogo size="sm" className="hidden min-[375px]:inline-flex" />
             </button>
-            <ThemeToggleButton compact />
+            <p className="hidden lg:block font-display font-bold text-sm text-slate-900 dark:text-white truncate">
+              {(() => {
+                const cur = ALL_NAV_ITEMS.find((i) => i.id === activeTab);
+                return cur ? (lang === 'en' ? cur.labelEn : cur.label) : 'Vokam';
+              })()}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <div className="lg:hidden flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <LanguageToggle compact onAfterChange={(next) => void saveUserLanguage(next)} />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label={t('Rechercher', 'Search')}
+                className="w-9 h-9 flex items-center justify-center rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#182036] text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <ThemeToggleButton compact />
+            </div>
             <NotificationsPanel
               userId={user.uid}
               onNavigateTab={handleNavigate}
-              variant="mobile"
             />
-            <button
-              type="button"
-              aria-label="Déconnexion"
-              onClick={() => {
-                clearPatternUnlockedInSession(user.uid);
-                void logout();
-              }}
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-24 lg:pb-12 space-y-6">
+        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-8 pb-24 lg:pb-12 space-y-6">
           {(authError || appError) && (
             <div className="px-4 py-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl print:hidden">
               {authError || appError}
@@ -701,6 +972,34 @@ function ClassroomShell() {
             </div>
           )}
 
+          {platformSettings.maintenanceMode && !effectiveIsAdmin && (
+            <div className="px-4 py-3 text-sm font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl print:hidden">
+              {lang === 'en' ? platformSettings.maintenanceMessageEn : platformSettings.maintenanceMessageFr}
+            </div>
+          )}
+
+          {activeQueue && activeQueue.status === 'active' && activeQueue.recipients.some((r) => r.status !== 'sent') && activeTab !== 'queue' && (
+            <div className="px-4 py-3 rounded-xl bg-emerald-600 text-white flex flex-wrap items-center justify-between gap-3 shadow print:hidden">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <MessageSquareShare className="w-4 h-4 shrink-0" />
+                <span>
+                  {t(
+                    "File d'envoi en cours, continuer",
+                    'Sending queue in progress, continue'
+                  )}{' '}
+                  ({activeQueue.recipients.filter((r) => r.status === 'sent').length}/{activeQueue.recipients.length})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('queue')}
+                className="px-3.5 py-1.5 rounded-lg bg-white text-emerald-700 text-xs font-extrabold"
+              >
+                {t('Continuer', 'Continue')}
+              </button>
+            </div>
+          )}
+
           <div key={activeTab} className="animate-fade-in-up space-y-6">
           {activeTab === 'overview' ? (
             <OverviewView
@@ -712,11 +1011,71 @@ function ClassroomShell() {
               enrolledCourseIds={enrolledCourseIds}
               isRegistered={Boolean(registration)}
               onNavigate={handleNavigate}
+              onSelectCategory={(cat) => setSelectedTrainingCategory(cat)}
               onSelectCourseAndOpen={handleSelectCourseAndOpen}
               onLogin={() => void loginWithGoogle()}
               onSeedSample={handleSeedSample}
               seeding={seeding}
             />
+          ) : activeTab === 'tutoring' ? (
+            <TutoringAndGroupsView
+              userId={user.uid}
+              userName={displayName}
+              effectiveRole={effectiveRole}
+              isAdmin={effectiveIsAdmin}
+              onQueueCreated={handleOpenQueue}
+              onStartVideo={() => setActiveTab('video')}
+            />
+          ) : activeTab === 'trainings' ? (
+            <PracticalCoursesView
+              userId={user.uid}
+              userName={displayName}
+              effectiveRole={effectiveRole}
+              initialCategory={selectedTrainingCategory}
+            />
+          ) : activeTab === 'concours' ? (
+            <ConcoursPrepView
+              userId={user.uid}
+              onAskAiForConcours={(name) => {
+                setConcoursAiContext(name);
+                setActiveTab('ai');
+              }}
+            />
+          ) : activeTab === 'teachers' ? (
+            <TeachersDiscoveryView
+              userId={user.uid}
+              userName={displayName}
+              effectiveRole={effectiveRole}
+            />
+          ) : activeTab === 'homework' ? (
+            <HomeworkAndExamsView
+              onOpenQueue={handleOpenQueue}
+              onExamActiveChange={setExamActive}
+            />
+          ) : activeTab === 'escrow' ? (
+            <EscrowPaymentsView />
+          ) : activeTab === 'family' ? (
+            <FamilyProfilesView />
+          ) : activeTab === 'queue' ? (
+            activeQueue ? (
+              <WhatsAppQueueView
+                queue={activeQueue}
+                onQueueChange={(updated) => {
+                  setActiveQueue(updated);
+                  setMyQueues((prev) => prev.map((q) => (q.id === updated.id ? updated : q)));
+                }}
+                onFinish={() => setActiveTab('overview')}
+                allQueues={myQueues}
+                onSelectQueue={(q) => setActiveQueue(q)}
+              />
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
+                {t(
+                  "Aucune file d'envoi WhatsApp active pour le moment.",
+                  'No active WhatsApp sending queue right now.'
+                )}
+              </div>
+            )
           ) : activeTab === 'registration' ? (
             <StudentRegistrationView
               userId={user.uid}
@@ -814,6 +1173,7 @@ function ClassroomShell() {
               isAdmin={effectiveIsAdmin}
               pendingSpotlightLesson={pendingSpotlightLesson}
               onSpotlightSent={() => setPendingSpotlightLesson(null)}
+              onQueueCreated={handleOpenQueue}
             />
           ) : activeTab === 'ai' ? (
             <SavoirIAPanel
@@ -822,6 +1182,8 @@ function ClassroomShell() {
               activeCourse={activeCourse}
               onSelectCourse={setSelectedCourseId}
               effectiveRole={effectiveRole}
+              disabledDuringExam={examActive}
+              concoursContext={concoursAiContext}
             />
           ) : activeTab === 'flashcards' ? (
             <FlashcardsView
@@ -866,6 +1228,10 @@ function ClassroomShell() {
                 setSelectedCourseId(courseId);
                 setActiveTab('video');
               }}
+              onStudyCourse={(courseId) => {
+                setSelectedCourseId(courseId);
+                setActiveTab('courses');
+              }}
             />
           ) : activeTab === 'messages' ? (
             <MessagesView
@@ -896,16 +1262,46 @@ function ClassroomShell() {
               isAdmin={effectiveIsAdmin}
             />
           ) : activeTab === 'admin' && effectiveIsAdmin ? (
-            <AdminDashboardView
-              adminUid={user.uid}
-              adminName={displayName}
-              courses={courses}
-              onCoursesChanged={loadCourses}
-              onOpenCourse={(courseId, target) => {
-                setSelectedCourseId(courseId);
-                setActiveTab(target);
-              }}
-            />
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                <button
+                  type="button"
+                  onClick={() => setAdminSubView('vokam')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                    adminSubView === 'vokam'
+                      ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {t('Console Vokam', 'Vokam Console')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdminSubView('legacy')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                    adminSubView === 'legacy'
+                      ? 'bg-gradient-to-r from-blue-600 to-violet-600 text-white'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {t('Invitations profs & Cours', 'Teacher invites & Courses')}
+                </button>
+              </div>
+              {adminSubView === 'vokam' ? (
+                <VokamAdminView onOpenQueue={handleOpenQueue} />
+              ) : (
+                <AdminDashboardView
+                  adminUid={user.uid}
+                  adminName={displayName}
+                  courses={courses}
+                  onCoursesChanged={loadCourses}
+                  onOpenCourse={(courseId, target) => {
+                    setSelectedCourseId(courseId);
+                    setActiveTab(target);
+                  }}
+                />
+              )}
+            </div>
           ) : activeTab === 'settings' ? (
             <SettingsView
               userId={user.uid}
@@ -921,6 +1317,9 @@ function ClassroomShell() {
                 clearPatternUnlockedInSession(user.uid);
                 void logout();
               }}
+              onOpenTeacherInvite={
+                !isTeacherAccount && !isAdmin ? () => setShowTeacherInviteForm(true) : undefined
+              }
             />
           ) : (
             <AssignmentsView
@@ -950,15 +1349,15 @@ function ClassroomShell() {
         />
       )}
 
-      {/* Quick floating Savoir IA trigger on desktop (hidden on ai/video tabs) */}
-      {activeTab !== 'ai' && activeTab !== 'video' && (
+      {/* Quick floating Assistant IA Vokam trigger on desktop (hidden on ai/video/exam) */}
+      {activeTab !== 'ai' && activeTab !== 'video' && !examActive && (
         <button
           type="button"
           onClick={() => handleNavigate('ai')}
-          className="hidden lg:inline-flex items-center gap-2 fixed bottom-6 right-6 z-40 px-4 py-3 min-h-[46px] rounded-2xl bg-blue-700 text-white text-sm font-medium shadow-lg shadow-blue-900/20 hover:bg-blue-800 transition-colors cursor-pointer animate-float-subtle print:hidden"
+          className="hidden lg:inline-flex items-center gap-2 fixed bottom-6 right-6 z-40 px-4 h-11 rounded-xl bg-blue-700 hover:bg-blue-800 dark:bg-violet-600 dark:hover:bg-violet-500 text-white text-xs font-semibold shadow-lg shadow-slate-900/15 transition-colors cursor-pointer print:hidden whitespace-nowrap"
         >
           <Sparkles className="w-4 h-4" />
-          <span>Savoir IA</span>
+          <span data-no-translate="true">Assistant IA Vokam</span>
         </button>
       )}
 
@@ -974,24 +1373,24 @@ function ClassroomShell() {
 
       {/* MOBILE FIXED BOTTOM TAB BAR (64px) — 4 core views + Plus sheet */}
       <nav
-        aria-label="Navigation mobile"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe print:hidden"
+        aria-label={t('Navigation mobile', 'Mobile navigation')}
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-[#111626]/95 backdrop-blur-md border-t border-[#E3E6F0] dark:border-[#222B45] pb-safe print:hidden"
       >
         <div className="grid grid-cols-5 h-16">
-          {mobilePrimaryItems.map(({ id, shortLabel, Icon }) => {
+          {mobilePrimaryItems.map(({ id, shortLabel, shortLabelEn, Icon }) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => handleNavigate(id)}
-                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
-                  active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
+                className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors cursor-pointer ${
+                  active ? 'text-blue-700 dark:text-violet-400 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-medium tracking-tight leading-none">
-                  {shortLabel}
+                <span className="text-[11px] tracking-tight leading-none whitespace-nowrap">
+                  {lang === 'en' ? shortLabelEn : shortLabel}
                 </span>
               </button>
             );
@@ -999,12 +1398,12 @@ function ClassroomShell() {
           <button
             type="button"
             onClick={() => setMobileMoreOpen(true)}
-            className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
-              isSecondaryActive ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'
+            className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors cursor-pointer ${
+              isSecondaryActive ? 'text-blue-700 dark:text-violet-400 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             <Menu className="w-5 h-5" />
-            <span className="text-[11px] font-medium tracking-tight leading-none">Plus</span>
+            <span className="text-[11px] tracking-tight leading-none">{t('Plus', 'More')}</span>
           </button>
         </div>
       </nav>
@@ -1012,45 +1411,58 @@ function ClassroomShell() {
       {/* Mobile "Plus" Bottom Sheet */}
       {mobileMoreOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-sm flex items-end"
+          className="lg:hidden fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-end"
           role="dialog"
           aria-modal="true"
-          aria-label="Plus de sections"
+          aria-label={t('Plus de sections', 'More sections')}
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileMoreOpen(false);
           }}
         >
-          <div className="w-full max-h-[85vh] overflow-y-auto bg-white rounded-t-3xl p-5 pb-8 pb-safe space-y-4 border-t border-slate-200">
-            <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto" />
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold font-display text-slate-900">
-                Autres outils
+          <div className="w-full max-h-[85vh] overflow-y-auto bg-white dark:bg-[#111626] rounded-t-3xl p-5 pb-8 pb-safe space-y-4 border-t border-[#E3E6F0] dark:border-[#222B45]">
+            <div className="w-10 h-1 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold font-display text-slate-900 dark:text-white">
+                {t('Autres espaces', 'More spaces')}
               </h2>
-              <button
-                type="button"
-                aria-label="Fermer"
-                onClick={() => setMobileMoreOpen(false)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPatternUnlockedInSession(user.uid);
+                    void logout();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E3E6F0] dark:border-[#222B45] text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  {t('Quitter', 'Sign out')}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('Fermer', 'Close')}
+                  onClick={() => setMobileMoreOpen(false)}
+                  className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-[#182036] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              {mobileSecondaryItems.map(({ id, label, Icon }) => {
+            <div className="grid grid-cols-2 gap-2.5">
+              {mobileSecondaryItems.map(({ id, label, labelEn, Icon }) => {
                 const active = activeTab === id;
                 return (
                   <button
                     key={id}
                     type="button"
                     onClick={() => handleNavigate(id)}
-                    className={`flex items-center gap-3 p-4 rounded-2xl border text-left min-h-[56px] transition-colors ${
+                    className={`flex items-center gap-2.5 px-3.5 py-3 rounded-xl border text-left min-h-[50px] transition-colors cursor-pointer ${
                       active
-                        ? 'border-blue-700 bg-blue-50 text-blue-800'
-                        : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                        ? 'border-blue-600 dark:border-violet-500 bg-blue-50 dark:bg-violet-950/50 text-blue-800 dark:text-violet-200 font-semibold'
+                        : 'border-[#E3E6F0] dark:border-[#222B45] bg-[#F6F7FB] dark:bg-[#182036] text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
-                    <Icon className="w-5 h-5 shrink-0" />
-                    <span className="text-sm font-medium">{label}</span>
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-xs font-medium truncate">{lang === 'en' ? labelEn : label}</span>
                   </button>
                 );
               })}

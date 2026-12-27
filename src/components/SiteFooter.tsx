@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   Copy,
-  Globe,
   HelpCircle,
   Mail,
   MessageCircle,
@@ -11,7 +10,7 @@ import {
   Shield,
   X,
 } from 'lucide-react';
-import { SaVoirLogo } from './SaVoirLogo';
+import { VokamLogo } from './VokamLogo';
 import { useLanguage, type AppLanguage } from '../contexts/LanguageContext';
 
 type FooterModalType = 'legal' | 'privacy' | 'terms' | 'support' | 'faq' | null;
@@ -20,7 +19,7 @@ interface SiteFooterProps {
   variant?: 'public' | 'app';
 }
 
-const SUPPORT_EMAIL = 'support@savoir.edu';
+const SUPPORT_EMAIL = 'support@vokam.app';
 const SUPPORT_WHATSAPP = '+237 690 37 64 52';
 const SUPPORT_WHATSAPP_DIGITS = '237690376452';
 
@@ -59,8 +58,8 @@ const COPY: Record<
   }
 > = {
   fr: {
-    rights: '© 2027 SaVoir. Tous droits réservés.',
-    tagline: 'Visioconférence · Cours · Savoir IA · Exports PDF & Markdown',
+    rights: '© 2027 Vokam. Tous droits réservés.',
+    tagline: 'Même sans internet, le cours continue, et vous ne payez que le temps enseigné.',
     legal: 'Mentions légales',
     privacy: 'Confidentialité',
     terms: 'Conditions',
@@ -77,26 +76,26 @@ const COPY: Record<
     emailHint: 'Pour les questions de compte, facturation ou bugs.',
     openWhatsApp: 'Écrire sur WhatsApp',
     sendEmail: 'Envoyer un e-mail',
-    supportTitle: 'Support & contact SaVoir',
+    supportTitle: 'Support & contact Vokam',
     supportIntro:
-      'Notre équipe vous accompagne dans la prise en main des cours, de la visioconférence et de Savoir IA.',
+      'Notre équipe vous accompagne dans la prise en main des cours, de la visioconférence et de Assistant IA Vokam.',
     faqTitle: 'Centre d’aide & FAQ',
     faqSearchPlaceholder: 'Rechercher une question…',
     faqEmpty: 'Aucune question ne correspond à votre recherche.',
-    socialNote: 'Retrouvez les actualités, tutoriels et nouveaux modules SaVoir.',
+    socialNote: 'Retrouvez les actualités, tutoriels et nouveaux modules Vokam.',
     hours: 'Horaires d’assistance : lun. – sam., 08h00 – 20h00 (UTC+1).',
     legalSections: [
       {
         title: 'Éditeur de la plateforme',
-        body: 'SaVoir — Plateforme éducative interactive dédiée à l’IA, la programmation, le montage vidéo, la cybersécurité et le pentesting.',
+        body: 'Vokam — Plateforme éducative interactive dédiée à l’IA, la programmation, le montage vidéo, la cybersécurité et le pentesting.',
       },
       {
         title: 'Directeur de publication & contact',
-        body: `Équipe pédagogique SaVoir. Pour toute demande officielle ou technique, écrivez à ${SUPPORT_EMAIL}.`,
+        body: `Équipe pédagogique Vokam. Pour toute demande officielle ou technique, écrivez à ${SUPPORT_EMAIL}.`,
       },
       {
         title: 'Propriété intellectuelle',
-        body: 'Les supports de cours, exercices pratiques, identité visuelle et exports générés via SaVoir sont réservés à un usage pédagogique personnel ou en classe. Toute reproduction commerciale non autorisée est interdite.',
+        body: 'Les supports de cours, exercices pratiques, identité visuelle et exports générés via Vokam sont réservés à un usage pédagogique personnel ou en classe. Toute reproduction commerciale non autorisée est interdite.',
       },
       {
         title: 'Hébergement & sécurité',
@@ -113,8 +112,8 @@ const COPY: Record<
         body: 'Chaque utilisateur accède strictement aux données correspondant à son rôle. Un étudiant ne peut jamais consulter les données privées d’un autre étudiant ni les outils d’administration.',
       },
       {
-        title: 'Conversations Savoir IA locales',
-        body: 'L’historique de vos échanges avec Savoir IA est enregistré localement sur votre appareil (stockage du navigateur) et peut être effacé à tout moment.',
+        title: 'Conversations Assistant IA Vokam',
+        body: 'Vous gardez le contrôle sur vos échanges avec Assistant IA Vokam : vous pouvez les exporter en PDF ou Markdown ou les effacer à tout moment depuis les Paramètres.',
       },
       {
         title: 'Protection par schéma de dessin',
@@ -128,7 +127,7 @@ const COPY: Record<
     termsSections: [
       {
         title: 'Usage pédagogique',
-        body: 'SaVoir est destiné à l’apprentissage encadré. Les ateliers de cybersécurité et de pentesting doivent exclusivement être pratiqués dans les simulations intégrées ou avec autorisation explicite.',
+        body: 'Vokam est destiné à l’apprentissage encadré. Les ateliers de cybersécurité et de pentesting doivent exclusivement être pratiqués dans les simulations intégrées ou avec autorisation explicite.',
       },
       {
         title: 'Comptes & confidentialité',
@@ -140,25 +139,25 @@ const COPY: Record<
       },
       {
         title: 'Assistance IA & vérification',
-        body: 'Savoir IA facilite la révision et la préparation de cours. Les contenus générés doivent être relus avec esprit critique et validés par l’enseignant pour les évaluations officielles.',
+        body: 'Assistant IA Vokam facilite la révision et la préparation de cours. Les contenus générés doivent être relus avec esprit critique et validés par l’enseignant pour les évaluations officielles.',
       },
     ],
     faqItems: [
       {
         q: 'Comment rejoindre une classe en visioconférence ?',
-        a: 'Ouvrez l’onglet Cours, sélectionnez votre classe puis cliquez sur « Visioconférence » (ou « Tronc commun » lorsqu’un regroupement est actif). Tout fonctionne directement dans SaVoir sans application externe.',
+        a: 'Ouvrez l’onglet Cours, sélectionnez votre classe puis cliquez sur « Visioconférence » (ou « Tronc commun » lorsqu’un regroupement est actif). Tout fonctionne directement dans Vokam sans application externe.',
       },
       {
         q: 'Comment configurer le schéma de déverrouillage par dessin ?',
         a: 'Cliquez sur l’icône Paramètres dans la barre latérale (ou le menu mobile), ouvrez la section Sécurité puis tracez et confirmez votre schéma 3×3 personnel.',
       },
       {
-        q: 'Où sont enregistrées mes conversations avec Savoir IA ?',
-        a: 'Elles sont stockées localement sur votre appareil dans votre navigateur. Vous pouvez les exporter en PDF ou Markdown ou effacer l’historique à tout moment.',
+        q: 'Puis-je gérer mes conversations avec Assistant IA Vokam ?',
+        a: 'Oui. Vous pouvez les exporter en PDF ou Markdown, ou effacer votre historique à tout moment depuis l’onglet Assistant IA ou les Paramètres.',
       },
       {
         q: 'Comment exporter les notes de cours en PDF ou Markdown ?',
-        a: 'Dans l’onglet Cours, utilisez le bouton « Exporter le cours » pour récupérer tous les chapitres, ou « Exporter la leçon » pour un seul chapitre. Dans Savoir IA, cliquez sur « Exporter » ou sur les boutons PDF/MD d’une réponse.',
+        a: 'Dans l’onglet Cours, utilisez le bouton « Exporter le cours » pour récupérer tous les chapitres, ou « Exporter la leçon » pour un seul chapitre. Dans Assistant IA Vokam, cliquez sur « Exporter » ou sur les boutons PDF/MD d’une réponse.',
       },
       {
         q: 'Comment passer le test de niveau ?',
@@ -171,8 +170,8 @@ const COPY: Record<
     ],
   },
   en: {
-    rights: '© 2027 SaVoir. All rights reserved.',
-    tagline: 'Video Rooms · Courses · Savoir AI · PDF & Markdown Exports',
+    rights: '© 2027 Vokam. All rights reserved.',
+    tagline: 'Even without internet, the lesson goes on, and you only pay for the time actually taught.',
     legal: 'Legal Notice',
     privacy: 'Privacy',
     terms: 'Terms',
@@ -189,22 +188,22 @@ const COPY: Record<
     emailHint: 'For account help, questions, or bug reports.',
     openWhatsApp: 'Message on WhatsApp',
     sendEmail: 'Send an email',
-    supportTitle: 'SaVoir Support & Contact',
+    supportTitle: 'Vokam Support & Contact',
     supportIntro:
-      'Our team helps you get the most out of courses, live video classrooms, and Savoir AI.',
+      'Our team helps you get the most out of courses, live video classrooms, and Vokam AI Assistant.',
     faqTitle: 'Help Center & FAQ',
     faqSearchPlaceholder: 'Search a question…',
     faqEmpty: 'No matching questions found.',
-    socialNote: 'Follow SaVoir for updates, tutorials, and new modules.',
+    socialNote: 'Follow Vokam for updates, tutorials, and new modules.',
     hours: 'Support hours: Mon – Sat, 08:00 – 20:00 (UTC+1).',
     legalSections: [
       {
         title: 'Publisher',
-        body: 'SaVoir — Interactive learning platform covering AI, programming, video editing, cybersecurity, and pentesting.',
+        body: 'Vokam — Interactive learning platform covering AI, programming, video editing, cybersecurity, and pentesting.',
       },
       {
         title: 'Contact',
-        body: `SaVoir Teaching Team. For official or technical inquiries, email ${SUPPORT_EMAIL}.`,
+        body: `Vokam Teaching Team. For official or technical inquiries, email ${SUPPORT_EMAIL}.`,
       },
       {
         title: 'Intellectual Property',
@@ -225,8 +224,8 @@ const COPY: Record<
         body: 'Each user only accesses data permitted for their role. Students cannot view other students’ private records or admin tools.',
       },
       {
-        title: 'Local Savoir AI History',
-        body: 'Your Savoir AI conversations are saved locally on your device (browser storage) and can be cleared at any time.',
+        title: 'Vokam AI Assistant History',
+        body: 'You stay in control of your Vokam AI Assistant conversations: export them to PDF or Markdown or clear them anytime in Settings.',
       },
       {
         title: 'Drawing Pattern Lock',
@@ -240,7 +239,7 @@ const COPY: Record<
     termsSections: [
       {
         title: 'Educational Use',
-        body: 'SaVoir is built for guided education. Cybersecurity and pentesting exercises must only be practiced inside built-in simulations or with explicit authorization.',
+        body: 'Vokam is built for guided education. Cybersecurity and pentesting exercises must only be practiced inside built-in simulations or with explicit authorization.',
       },
       {
         title: 'Account Security',
@@ -252,25 +251,25 @@ const COPY: Record<
       },
       {
         title: 'AI Assistance',
-        body: 'Savoir AI supports studying and lesson prep. Generated answers should be reviewed carefully and validated by teachers for formal grading.',
+        body: 'Vokam AI Assistant supports studying and lesson prep. Generated answers should be reviewed carefully and validated by teachers for formal grading.',
       },
     ],
     faqItems: [
       {
         q: 'How do I join a live video classroom?',
-        a: 'Open the Courses tab, pick your class, and click the video room button (or Common Core when enabled). Everything runs directly inside SaVoir.',
+        a: 'Open the Courses tab, pick your class, and click the video room button (or Common Core when enabled). Everything runs directly inside Vokam.',
       },
       {
         q: 'How do I enable the drawing pattern lock?',
         a: 'Click the Settings gear icon in the sidebar or mobile menu, open Security, then draw and confirm your personal 3×3 pattern.',
       },
       {
-        q: 'Where are my Savoir AI chats stored?',
-        a: 'They are stored locally in your browser on your device. You can export them as PDF or Markdown or clear them anytime.',
+        q: 'Can I manage my Vokam AI Assistant conversations?',
+        a: 'Yes. You can export them as PDF or Markdown, or clear your history anytime from Vokam AI Assistant or Settings.',
       },
       {
         q: 'How do I export course notes to PDF or Markdown?',
-        a: 'In Courses, use "Exporter le cours" for all chapters or "Exporter la leçon" for one chapter. In Savoir AI, use "Exporter" or the quick PDF/MD buttons on each reply.',
+        a: 'In Courses, use "Exporter le cours" for all chapters or "Exporter la leçon" for one chapter. In Vokam AI Assistant, use "Exporter" or the quick PDF/MD buttons on each reply.',
       },
       {
         q: 'How do I take the placement level test?',
@@ -358,7 +357,7 @@ function SocialLinks({ label }: { label: string }) {
 }
 
 export function SiteFooter({ variant = 'public' }: SiteFooterProps) {
-  const { lang, setLang } = useLanguage();
+  const { lang } = useLanguage();
   const t = COPY[lang];
   const [openModal, setOpenModal] = useState<FooterModalType>(null);
   const [copiedKey, setCopiedKey] = useState<'email' | 'whatsapp' | null>(null);
@@ -407,21 +406,21 @@ export function SiteFooter({ variant = 'public' }: SiteFooterProps) {
       <footer
         className={
           variant === 'public'
-            ? 'border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-            : 'mt-12 pt-6 pb-2 border-t border-slate-200/80 dark:border-slate-800 print:hidden'
+            ? 'border-t border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#0D111E]'
+            : 'mt-14 pt-6 pb-2 border-t border-[#E3E6F0] dark:border-[#222B45] print:hidden'
         }
       >
         <div
           className={
             variant === 'public'
-              ? 'max-w-6xl mx-auto px-5 sm:px-8 py-8 space-y-6'
+              ? 'max-w-7xl mx-auto px-5 sm:px-8 py-10 space-y-6'
               : 'space-y-4'
           }
         >
           {/* Top row */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
             <div className="flex flex-wrap items-center gap-3">
-              {variant === 'public' && <SaVoirLogo size="sm" />}
+              {variant === 'public' && <VokamLogo size="sm" />}
               {variant === 'public' && (
                 <span aria-hidden="true" className="hidden sm:inline text-slate-300 dark:text-slate-700">
                   ·
@@ -471,32 +470,6 @@ export function SiteFooter({ variant = 'public' }: SiteFooterProps) {
 
             <div className="flex flex-wrap items-center gap-4">
               <SocialLinks label={t.follow} />
-
-              <div
-                className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70"
-                role="group"
-                aria-label={t.languageLabel}
-              >
-                <Globe className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 ml-1.5 mr-0.5" />
-                {(['fr', 'en'] as const).map((code) => {
-                  const active = lang === code;
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setLang(code)}
-                      aria-pressed={active}
-                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold uppercase transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-blue-700 text-white'
-                          : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {code}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           </div>
         </div>
@@ -597,7 +570,7 @@ export function SiteFooter({ variant = 'public' }: SiteFooterProps) {
                       </button>
                     </div>
                     <a
-                      href={`mailto:${SUPPORT_EMAIL}?subject=Support%20SaVoir`}
+                      href={`mailto:${SUPPORT_EMAIL}?subject=Support%20Vokam`}
                       className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition-colors"
                     >
                       <Mail className="w-3.5 h-3.5" />

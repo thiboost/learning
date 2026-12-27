@@ -1,11 +1,19 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { ADMIN_EMAIL, OperationType, auth, db, googleProvider, googleWorkspaceProvider, handleFirestoreError } from './firebase';
+import {
+  INITIAL_ADMIN_EMAIL,
+  OperationType,
+  auth,
+  db,
+  googleProvider,
+  googleWorkspaceProvider,
+  handleFirestoreError,
+} from './firebase';
 import { FIELD_LIMITS, truncateText } from './validation';
 import type { UserProfile, UserRole } from '../types';
 
-// In-memory only OAuth token cache (never stored in localStorage or sessionStorage)
+// In-memory only OAuth token cache
 let cachedMeetAccessToken: string | null = null;
 
 interface AuthContextValue {
@@ -13,6 +21,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   authReady: boolean;
   isAdmin: boolean;
+  isPrimaryAdmin: boolean;
   isTeacherAccount: boolean;
   effectiveRole: UserRole;
   previewAsStudent: boolean;
@@ -22,6 +31,8 @@ interface AuthContextValue {
   clearMeetAccessToken: () => void;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  saveUserLanguage: (lang: 'fr' | 'en') => Promise<void>;
   authError: string | null;
 }
 
@@ -30,23 +41,53 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [isDelegatedAdmin, setIsDelegatedAdmin] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [previewAsStudent, setPreviewAsStudent] = useState(false);
   const [meetAccessToken, setMeetAccessToken] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const isAdmin = Boolean(user && user.emailVerified && user.email === ADMIN_EMAIL);
+  const isPrimaryAdmin = Boolean(user && user.emailVerified && user.email === INITIAL_ADMIN_EMAIL);
+  const isAdmin = isPrimaryAdmin || isDelegatedAdmin;
 
   const syncUserProfile = useCallback(async (firebaseUser: User) => {
     const userRef = doc(db, 'users', firebaseUser.uid);
     const privateRef = doc(db, 'users', firebaseUser.uid, 'private', 'info');
-    const isAdminUser = Boolean(firebaseUser.emailVerified && firebaseUser.email === ADMIN_EMAIL);
+    const isAdminUser = Boolean(firebaseUser.emailVerified && firebaseUser.email === INITIAL_ADMIN_EMAIL);
     const safeName = truncateText(
       firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Utilisateur',
       FIELD_LIMITS.displayName.max
     );
 
     try {
+      // Check delegated admin status in /admins/{uid} (read allowed for owner)
+      if (!isAdminUser) {
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+          setIsDelegatedAdmin(adminSnap.exists());
+        } catch {
+          setIsDelegatedAdmin(false);
+        }
+      } else {
+        setIsDelegatedAdmin(true);
+        // Ensure primary admin doc exists (no-op if already created)
+        try {
+          await setDoc(
+            doc(db, 'admins', firebaseUser.uid),
+            {
+              uid: firebaseUser.uid,
+              email: firebaseUser.email || '',
+              displayName: safeName,
+              promotedBy: 'system',
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } catch {
+          // non-blocking
+        }
+      }
+
       const snap = await getDoc(userRef);
       if (snap.exists()) {
         setProfile(snap.data() as UserProfile);
@@ -107,6 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         cachedMeetAccessToken = null;
         setMeetAccessToken(null);
         setProfile(null);
+        setIsDelegatedAdmin(false);
         setPreviewAsStudent(false);
       }
       setAuthReady(true);
@@ -181,7 +223,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     cachedMeetAccessToken = null;
     setMeetAccessToken(null);
+    setIsDelegatedAdmin(false);
     await signOut(auth);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    if (!auth.currentUser) return;
+    try {
+      const snap = await getDoc(doc(db, 'users', auth.currentUser.uid));
+      if (snap.exists()) {
+        setProfile(snap.data() as UserProfile);
+      }
+      if (!isPrimaryAdmin) {
+        const adminSnap = await getDoc(doc(db, 'admins', auth.currentUser.uid));
+        setIsDelegatedAdmin(adminSnap.exists());
+      }
+    } catch {
+      // Non-blocking refresh
+    }
+  }, [isPrimaryAdmin]);
+
+  const saveUserLanguage = useCallback(async (nextLang: 'fr' | 'en') => {
+    if (!auth.currentUser) return;
+    try {
+      await setDoc(
+        doc(db, 'users', auth.currentUser.uid, 'private', 'preferences'),
+        { lang: nextLang, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+    } catch {
+      // Non-blocking language preference sync
+    }
   }, []);
 
   const isTeacherAccount = isAdmin || profile?.role === 'teacher';
@@ -194,6 +266,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         authReady,
         isAdmin,
+        isPrimaryAdmin,
         isTeacherAccount,
         effectiveRole,
         previewAsStudent,
@@ -203,6 +276,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearMeetAccessToken,
         loginWithGoogle,
         logout,
+        refreshProfile,
+        saveUserLanguage,
         authError,
       }}
     >

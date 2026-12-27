@@ -17,11 +17,13 @@ import { CollaborativeWhiteboard } from './CollaborativeWhiteboard';
 import { EmbeddedVideoStage } from './EmbeddedVideoStage';
 import { InteractiveMessagesPanel } from './InteractiveMessagesPanel';
 import { InviteModal } from './InviteModal';
+import { LiveContinuityBar } from './LiveContinuityBar';
 import { useClassroomSocket } from '../hooks/useClassroomSocket';
 import { useEmbeddedVideo } from '../hooks/useEmbeddedVideo';
 import { usePersistedMessages } from '../hooks/usePersistedMessages';
 import { getInitials, getReadableError } from '../lib/validation';
 import type { Course, MessageKind, ReactionKey, SpotlightLesson, UserRole } from '../types';
+import type { WhatsAppQueue } from '../types/vokam';
 
 interface VideoConferenceViewProps {
   courses: Course[];
@@ -33,6 +35,7 @@ interface VideoConferenceViewProps {
   isAdmin: boolean;
   pendingSpotlightLesson?: SpotlightLesson | null;
   onSpotlightSent?: () => void;
+  onQueueCreated?: (queue: WhatsAppQueue) => void;
 }
 
 export function VideoConferenceView({
@@ -45,6 +48,7 @@ export function VideoConferenceView({
   isAdmin,
   pendingSpotlightLesson = null,
   onSpotlightSent,
+  onQueueCreated,
 }: VideoConferenceViewProps) {
   const isTeacher = effectiveRole === 'teacher';
   const [stageTab, setStageTab] = useState<'room' | 'board'>('room');
@@ -306,6 +310,16 @@ export function VideoConferenceView({
         </div>
       )}
 
+      {/* Vokam Real-Time Minute Counter & Phone Call Continuity Bar */}
+      <LiveContinuityBar
+        course={activeCourse}
+        userId={userId}
+        userName={userName}
+        effectiveRole={effectiveRole}
+        isOnlineConnected={socket.connected}
+        onQueueCreated={(q) => onQueueCreated?.(q)}
+      />
+
       {/* Main Responsive 2-column Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Stage — keeps EmbeddedVideoStage mounted even when viewing Whiteboard so the call never drops! */}
@@ -314,7 +328,7 @@ export function VideoConferenceView({
             <EmbeddedVideoStage
               roomCode={roomCode}
               courseTitle={activeCourse?.title || 'Salle de cours'}
-              courseSubject={activeCourse?.subject || 'SaVoir'}
+              courseSubject={activeCourse?.subject || 'Vokam'}
               selfClientId={socket.clientId}
               selfName={userName}
               selfRole={effectiveRole}

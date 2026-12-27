@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Ban,
   BookOpen,
+  Check,
+  Copy,
   Eye,
   EyeOff,
+  KeyRound,
+  Link2,
   Lock,
   Plus,
   Radio,
@@ -31,6 +36,14 @@ import {
   formatMaritalStatus,
   formatWhatsappHref,
 } from '../lib/registrationService';
+import {
+  assignCourseToTeacher,
+  buildTeacherInviteLink,
+  createTeacherInvite,
+  deleteTeacherInvite,
+  fetchTeacherInvites,
+  revokeTeacherInvite,
+} from '../lib/teacherInviteService';
 import { InviteModal } from './InviteModal';
 import type {
   ActiveRoomSummary,
@@ -38,6 +51,7 @@ import type {
   Course,
   CourseImageKey,
   SimulationType,
+  TeacherInvite,
   UserRole,
 } from '../types';
 
@@ -56,9 +70,15 @@ export function AdminDashboardView({
   onCoursesChanged,
   onOpenCourse,
 }: AdminDashboardViewProps) {
-  const [subTab, setSubTab] = useState<'users' | 'classes' | 'live'>('users');
+  const [subTab, setSubTab] = useState<'users' | 'classes' | 'invites' | 'live'>('users');
   const [users, setUsers] = useState<AdminUserEntry[]>([]);
   const [activeRooms, setActiveRooms] = useState<ActiveRoomSummary[]>([]);
+  const [invites, setInvites] = useState<TeacherInvite[]>([]);
+  const [loadingInvites, setLoadingInvites] = useState(false);
+  const [inviteIntendedName, setInviteIntendedName] = useState('');
+  const [inviteSubject, setInviteSubject] = useState('');
+  const [inviteCourseId, setInviteCourseId] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [search, setSearch] = useState('');
@@ -106,10 +126,23 @@ export function AdminDashboardView({
     }
   }, []);
 
+  const loadInvites = useCallback(async () => {
+    setLoadingInvites(true);
+    try {
+      const list = await fetchTeacherInvites();
+      setInvites(list);
+    } catch {
+      // Non-blocking
+    } finally {
+      setLoadingInvites(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadUsers();
     void loadActiveRooms();
-  }, [loadUsers, loadActiveRooms]);
+    void loadInvites();
+  }, [loadUsers, loadActiveRooms, loadInvites]);
 
   const teacherCount = users.filter((u) => u.role === 'teacher').length;
   const studentCount = users.filter((u) => u.role === 'student').length;
@@ -246,9 +279,100 @@ export function AdminDashboardView({
     }
   };
 
+  const teachersList = useMemo(
+    () => users.filter((u) => u.role === 'teacher'),
+    [users]
+  );
+
+  const handleCopyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      setError('Impossible de copier dans le presse-papiers.');
+    }
+  };
+
+  const handleCreateTeacherInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('create-invite');
+    setError(null);
+    setNotice(null);
+    try {
+      const matchedCourse = courses.find((c) => c.id === inviteCourseId);
+      const created = await createTeacherInvite({
+        adminUid,
+        intendedName: inviteIntendedName,
+        assignedSubject: inviteSubject || matchedCourse?.subject || '',
+        assignedCourseId: matchedCourse?.id || '',
+        assignedCourseTitle: matchedCourse?.title || '',
+      });
+      setInvites((prev) => [created, ...prev]);
+      setInviteIntendedName('');
+      setInviteSubject('');
+      setInviteCourseId('');
+      setNotice(`Invitation enseignant créée : ${created.code}`);
+    } catch (err) {
+      setError(getReadableError(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevokeInvite = async (code: string) => {
+    setBusyId(code);
+    setError(null);
+    setNotice(null);
+    try {
+      await revokeTeacherInvite(code);
+      setInvites((prev) =>
+        prev.map((inv) => (inv.code === code ? { ...inv, status: 'revoked' } : inv))
+      );
+      setNotice(`Invitation ${code} révoquée.`);
+    } catch (err) {
+      setError(getReadableError(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteInvite = async (code: string) => {
+    setBusyId(code);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteTeacherInvite(code);
+      setInvites((prev) => prev.filter((inv) => inv.code !== code));
+      setNotice(`Invitation ${code} supprimée.`);
+    } catch (err) {
+      setError(getReadableError(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAssignCourseTeacher = async (course: Course, nextTeacherId: string) => {
+    const targetTeacher = teachersList.find((t) => t.uid === nextTeacherId);
+    if (!targetTeacher || targetTeacher.uid === course.teacherId) return;
+    setBusyId(`assign-${course.id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      await assignCourseToTeacher(course.id, targetTeacher.uid, targetTeacher.displayName);
+      await onCoursesChanged();
+      setNotice(`Classe « ${course.title} » attribuée à ${targetTeacher.displayName}.`);
+    } catch (err) {
+      setError(getReadableError(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleRefreshAll = () => {
     void loadUsers();
     void loadActiveRooms();
+    void loadInvites();
     void onCoursesChanged();
   };
 
@@ -361,6 +485,7 @@ export function AdminDashboardView({
         {[
           { id: 'users', label: `Personnes inscrites (${users.length})` },
           { id: 'classes', label: `Classes (${courses.length})` },
+          { id: 'invites', label: `Invitations profs (${invites.filter((i) => i.status === 'pending').length})` },
           { id: 'live', label: `Visios actives (${activeRooms.length})` },
         ].map((tab) => (
           <button
@@ -755,9 +880,29 @@ export function AdminDashboardView({
                       <h3 className="text-base font-semibold font-display text-slate-900 truncate">
                         {course.title}
                       </h3>
-                      <p className="text-xs text-slate-500">
-                        Enseignant : {course.teacherName}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>Enseignant :</span>
+                        {teachersList.length > 0 ? (
+                          <select
+                            aria-label={`Assigner un enseignant à ${course.title}`}
+                            disabled={busyId === `assign-${course.id}`}
+                            value={course.teacherId}
+                            onChange={(e) => void handleAssignCourseTeacher(course, e.target.value)}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-800"
+                          >
+                            {!teachersList.some((t) => t.uid === course.teacherId) && (
+                              <option value={course.teacherId}>{course.teacherName}</option>
+                            )}
+                            {teachersList.map((t) => (
+                              <option key={t.uid} value={t.uid}>
+                                {t.displayName}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="font-medium text-slate-700">{course.teacherName}</span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -843,7 +988,184 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* TAB 3: LIVE ROOMS MONITORING */}
+      {/* TAB 3: TEACHER INVITES */}
+      {subTab === 'invites' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => void handleCreateTeacherInvite(e)}
+            className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-blue-50 text-blue-700 shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold font-display text-slate-900">
+                  Inviter un enseignant par code ou lien
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Générez un code unique à partager. L’enseignant devra compléter son inscription avant d’enseigner la matière ou classe planifiée.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <label className="block text-xs font-medium text-slate-700">
+                Nom prévu (optionnel)
+                <input
+                  value={inviteIntendedName}
+                  onChange={(e) => setInviteIntendedName(e.target.value)}
+                  placeholder="Ex. Prof. Marie Laurent"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                Matière prévue (optionnel)
+                <input
+                  value={inviteSubject}
+                  onChange={(e) => setInviteSubject(e.target.value)}
+                  placeholder="Ex. Cybersécurité, IA…"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                Classe planifiée (optionnel)
+                <select
+                  value={inviteCourseId}
+                  onChange={(e) => setInviteCourseId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white text-slate-900"
+                >
+                  <option value="">Aucune (choix ultérieur)</option>
+                  {courses.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title} ({c.roomCode})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={busyId === 'create-invite'}
+                className="inline-flex items-center gap-2 min-h-[42px] px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-xl hover:bg-blue-800 disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" />
+                {busyId === 'create-invite' ? 'Génération…' : 'Générer une invitation'}
+              </button>
+            </div>
+          </form>
+
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
+            {loadingInvites ? (
+              <p className="text-sm text-slate-500 p-8 text-center">Chargement des invitations…</p>
+            ) : invites.length === 0 ? (
+              <p className="text-sm text-slate-500 p-8 text-center">
+                Aucune invitation enseignant générée pour le moment.
+              </p>
+            ) : (
+              invites.map((inv) => {
+                const isBusy = busyId === inv.code;
+                const link = buildTeacherInviteLink(inv.code);
+                const statusBadge =
+                  inv.status === 'pending'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : inv.status === 'used'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-slate-100 text-slate-600 border-slate-200';
+                const statusLabel =
+                  inv.status === 'pending'
+                    ? 'En attente'
+                    : inv.status === 'used'
+                      ? 'Utilisé'
+                      : 'Révoqué';
+
+                return (
+                  <div
+                    key={inv.code}
+                    className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-slate-900">
+                          {inv.code}
+                        </span>
+                        <span
+                          className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${statusBadge}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">
+                        {[
+                          inv.intendedName && `Pour : ${inv.intendedName}`,
+                          inv.assignedSubject && `Matière : ${inv.assignedSubject}`,
+                          inv.assignedCourseTitle && `Classe : ${inv.assignedCourseTitle}`,
+                          inv.usedByName && `Activé par : ${inv.usedByName}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'Invitation générale enseignant'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {inv.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText(`code-${inv.code}`, inv.code)}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
+                          >
+                            {copiedKey === `code-${inv.code}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedKey === `code-${inv.code}` ? 'Copié' : 'Copier code'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText(`link-${inv.code}`, link)}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-xl bg-blue-50 text-blue-800 hover:bg-blue-100"
+                          >
+                            {copiedKey === `link-${inv.code}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Link2 className="w-3.5 h-3.5" />
+                            )}
+                            {copiedKey === `link-${inv.code}` ? 'Lien copié' : 'Copier le lien'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRevokeInvite(inv.code)}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-xl border border-amber-200 text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            Révoquer
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        aria-label={`Supprimer ${inv.code}`}
+                        onClick={() => void handleDeleteInvite(inv.code)}
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:text-red-700 hover:border-red-200 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: LIVE ROOMS MONITORING */}
       {subTab === 'live' && (
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
           {loadingRooms ? (

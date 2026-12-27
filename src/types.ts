@@ -8,6 +8,37 @@ export interface UserProfile {
   updatedAt?: unknown;
 }
 
+export interface TeacherRecord {
+  uid: string;
+  displayName: string;
+  grantedBy: string;
+  inviteCode?: string;
+  specialty?: string;
+  bio?: string;
+  whatsapp?: string;
+  onboardingCompleted?: boolean;
+  assignedCourseId?: string;
+  assignedSubject?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type TeacherInviteStatus = 'pending' | 'used' | 'revoked';
+
+export interface TeacherInvite {
+  code: string;
+  intendedName: string;
+  assignedSubject: string;
+  assignedCourseId: string;
+  assignedCourseTitle: string;
+  status: TeacherInviteStatus;
+  createdBy: string;
+  usedByUid: string;
+  usedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type SimulationType =
   | 'quadratic'
   | 'circuit'
@@ -431,13 +462,21 @@ export interface FlashcardDeck {
 
 export type NavTab =
   | 'overview'
+  | 'tutoring'
+  | 'trainings'
+  | 'concours'
+  | 'teachers'
   | 'registration'
   | 'courses'
   | 'video'
   | 'ai'
   | 'flashcards'
+  | 'homework'
   | 'progress'
+  | 'escrow'
   | 'billing'
+  | 'family'
+  | 'queue'
   | 'calendar'
   | 'messages'
   | 'assignments'

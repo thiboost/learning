@@ -35,6 +35,7 @@ interface SettingsViewProps {
   courses: Course[];
   onRefreshCourses: () => Promise<void>;
   onSignOut: () => void;
+  onOpenTeacherInvite?: () => void;
 }
 
 export function getLocalAiHistoryKey(userId: string): string {
@@ -52,6 +53,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   courses,
   onRefreshCourses,
   onSignOut,
+  onOpenTeacherInvite,
 }) => {
   const { theme } = useTheme();
   const [showPatternSetup, setShowPatternSetup] = useState(false);
@@ -191,7 +193,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Paramètres</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Personnalisez votre sécurité, l&apos;affichage, l&apos;historique local Savoir IA et vos classes.
+          Personnalisez votre sécurité, l&apos;affichage, vos conversations Savoir IA et vos classes.
         </p>
       </div>
 
@@ -293,7 +295,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
-      {/* Historique local Savoir IA */}
+      {/* Historique Savoir IA */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400">
@@ -301,14 +303,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Historique local Savoir IA
+              Historique Savoir IA
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Vos discussions avec Savoir IA sont stockées uniquement sur cet appareil ({aiCount} message{aiCount > 1 ? 's' : ''}).
+              Gérez l&apos;historique de vos discussions avec Savoir IA ({aiCount} message{aiCount > 1 ? 's' : ''}).
             </p>
             {aiCleared && (
               <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">
-                Historique local effacé avec succès.
+                Historique effacé avec succès.
               </p>
             )}
           </div>
@@ -482,6 +484,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Connexion principale assurée par <span className="font-semibold">Firebase Authentication (Google)</span> avec isolation stricte des données privées par compte utilisateur.
           </p>
         </div>
+
+        {onOpenTeacherInvite && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900 px-3.5 py-3">
+            <div className="text-xs text-blue-900 dark:text-blue-200">
+              <p className="font-semibold">Vous avez un code d’invitation enseignant ?</p>
+              <p className="opacity-85">Activez votre compte enseignant pour planifier et animer des cours.</p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenTeacherInvite}
+              className="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Saisir mon code
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

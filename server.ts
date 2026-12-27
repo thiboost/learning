@@ -236,6 +236,8 @@ async function startServer(): Promise<void> {
       message?: unknown;
       history?: unknown;
       role?: unknown;
+      lang?: unknown;
+      concoursName?: unknown;
       courseTitle?: unknown;
       courseSubject?: unknown;
       useWebSearch?: unknown;
@@ -247,35 +249,64 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const lang = body.lang === 'en' ? 'en' : 'fr';
     const useWebSearch = Boolean(body.useWebSearch);
     const userRole = body.role === 'teacher' ? 'teacher' : 'student';
     const courseTitle = clampString(body.courseTitle, 140);
     const courseSubject = clampString(body.courseSubject, 100);
+    const concoursName = clampString(body.concoursName, 120);
     const courseLine = courseTitle
-      ? `Cours actif : « ${courseTitle} »${courseSubject ? ` (${courseSubject})` : ''}.`
-      : 'Aucun cours sélectionné pour le moment.';
+      ? lang === 'en'
+        ? `Active course: "${courseTitle}"${courseSubject ? ` (${courseSubject})` : ''}.`
+        : `Cours actif : « ${courseTitle} »${courseSubject ? ` (${courseSubject})` : ''}.`
+      : '';
+    const concoursLine = concoursName
+      ? lang === 'en'
+        ? `Target competitive exam: ${concoursName}. Adapt examples and tips to this exam.`
+        : `Concours visé : ${concoursName}. Adapte tes conseils et exercices à ce concours.`
+      : '';
 
     const systemInstruction =
       userRole === 'teacher'
+        ? lang === 'en'
+          ? [
+              'You are Assistant IA Vokam, the bilingual educational assistant for Vokam (school tutoring in Francophone & Anglophone Cameroon systems, practical trainings, and competitive exam prep).',
+              'Help teachers prepare lessons, design exercises, draft quizzes, and write supportive grading feedback.',
+              useWebSearch ? 'Use Google Search when up-to-date information or references are needed.' : '',
+              courseLine,
+              concoursLine,
+              'Always reply in clear, structured English.',
+            ]
+              .filter(Boolean)
+              .join(' ')
+          : [
+              'Tu es Assistant IA Vokam, l’assistant pédagogique bilingue de Vokam (répétitions scolaires systèmes Francophone et Anglophone, formations pratiques, prépa concours Cameroun et international).',
+              'Tu aides les enseignants à préparer leurs séances, créer des exercices et quiz, et rédiger des appréciations bienveillantes.',
+              useWebSearch ? 'Utilise la recherche Google lorsque la question nécessite des informations récentes.' : '',
+              courseLine,
+              concoursLine,
+              'Réponds toujours en français clair, structuré et directement utilisable.',
+            ]
+              .filter(Boolean)
+              .join(' ')
+        : lang === 'en'
         ? [
-            'Tu es Savoir IA, l’assistant pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
-            'Tu aides les enseignants francophones à préparer leurs cours, organiser leur programme ou tronc commun, créer des exercices et devoirs en direct, générer des quiz QCM et rédiger des commentaires de correction bienveillants et précis.',
-            useWebSearch
-              ? 'Utilise la recherche Google lorsque la question nécessite des informations récentes, des ressources web ou des références actualisées.'
-              : '',
+            'You are Assistant IA Vokam, the supportive tutor for Vokam (school tutoring, practical trainings, and competitive exam prep).',
+            'IMPORTANT: For homework questions, guide the student step by step with hints and method, NEVER just give the final answer directly.',
+            useWebSearch ? 'Use Google Search when current information or official documentation is needed.' : '',
             courseLine,
-            'Réponds toujours en français clair, structuré (listes courtes, étapes numérotées) et directement prêt à utiliser. Rappelle toujours le cadre légal et éthique pour les exercices de sécurité.',
+            concoursLine,
+            'Reply in clear, concise, encouraging English. Never mention API keys or internal tools.',
           ]
             .filter(Boolean)
             .join(' ')
         : [
-            'Tu es Savoir IA, le tuteur pédagogique intelligent de la plateforme éducative SaVoir (spécialisée en intelligence artificielle, programmation, montage vidéo / motion design, cybersécurité et pentesting éthique).',
-            'Tu aides les étudiants francophones à comprendre leurs cours, réussir leur test de niveau, réviser avec des quiz interactifs et débloquer leurs exercices étape par étape.',
-            useWebSearch
-              ? 'Utilise la recherche Google lorsque la question porte sur un sujet d’actualité, une documentation officielle ou une recherche approfondie sur internet.'
-              : '',
+            'Tu es Assistant IA Vokam, le tuteur pédagogique bienveillant de Vokam (répétitions scolaires, formations pratiques, prépa concours Cameroun et international).',
+            'IMPORTANT : Pour les devoirs, guide l’élève étape par étape avec des indices et la méthode, sans donner directement la réponse finale toute faite.',
+            useWebSearch ? 'Utilise la recherche Google lorsque la question porte sur un sujet d’actualité ou une référence officielle.' : '',
             courseLine,
-            'Sois patient, encourageant, clair et concis. Utilise des listes courtes et des exemples concrets défensifs ou éthiques uniquement. Ne mentionne jamais de clés API ni d’outils internes.',
+            concoursLine,
+            'Réponds en français clair, concis et encourageant. Ne mentionne jamais de clés API ni d’outils internes.',
           ]
             .filter(Boolean)
             .join(' ');
@@ -318,13 +349,13 @@ async function startServer(): Promise<void> {
       );
 
       if (!reply) {
-        res.status(502).json({ error: 'Savoir IA n’a pas retourné de réponse. Veuillez réessayer.' });
+        res.status(502).json({ error: 'Assistant IA Vokam n’a pas retourné de réponse. Veuillez réessayer.' });
         return;
       }
 
       res.json({ reply, sources });
     } catch (err) {
-      console.error('Savoir IA error:', err);
+      console.error('Assistant IA Vokam error:', err);
       const rawMsg = err instanceof Error ? err.message : '';
       if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('403')) {
         res.status(403).json({
@@ -336,12 +367,12 @@ async function startServer(): Promise<void> {
       if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
         res.status(429).json({
           error:
-            'Limite de requêtes atteinte pour Savoir IA. Patientez quelques instants ou vérifiez votre forfait API.',
+            'Limite de requêtes atteinte pour Assistant IA Vokam. Patientez quelques instants.',
         });
         return;
       }
       res.status(500).json({
-        error: 'Impossible de contacter Savoir IA pour le moment. Réessayez dans un instant.',
+        error: 'Impossible de contacter Assistant IA Vokam pour le moment. Réessayez dans un instant.',
       });
     }
   });
@@ -375,15 +406,15 @@ async function startServer(): Promise<void> {
 
     const catalogContext =
       courseTitles.length > 0
-        ? `Cours actuellement disponibles sur SaVoir : ${courseTitles.join(', ')}.`
+        ? `Cours actuellement disponibles sur Vokam : ${courseTitles.join(', ')}.`
         : '';
 
     const systemInstruction = [
-      'Tu es le moteur de recherche intelligent et pédagogique de la plateforme e-learning SaVoir.',
-      'Pour chaque recherche, combine tes connaissances IA et des recherches Google actualisées sur tout Internet pour fournir une réponse fiable, claire et directement utile en français.',
+      'Tu es le moteur de recherche intelligent et pédagogique de la plateforme Vokam.',
+      'Pour chaque recherche, combine tes connaissances IA et des recherches Google actualisées sur tout Internet pour fournir une réponse fiable, claire et directement utile.',
       'Structure ta réponse avec : 1) une synthèse rapide en 2-3 phrases, 2) les points clés essentiels en liste courte, 3) des pistes pratiques pour apprendre ou approfondir.',
       catalogContext,
-      'Si un cours SaVoir correspond au sujet, mentionne-le brièvement. Reste concis, pédagogique et cite des sources récentes.',
+      'Si un cours Vokam correspond au sujet, mentionne-le brièvement. Reste concis, pédagogique et cite des sources récentes.',
     ]
       .filter(Boolean)
       .join(' ');
@@ -552,6 +583,150 @@ async function startServer(): Promise<void> {
       res.status(500).json({
         error: 'Impossible de générer les flashcards pour le moment. Réessayez.',
       });
+    }
+  });
+
+  // Vokam end-of-session AI summary + ~3 min audio script
+  app.post('/api/ai/vokam-summary', async (req, res) => {
+    const body = (req.body || {}) as {
+      lang?: unknown;
+      subject?: unknown;
+      topicCovered?: unknown;
+      homeworkText?: unknown;
+      realMinutes?: unknown;
+    };
+    const lang = body.lang === 'en' ? 'en' : 'fr';
+    const subject = clampString(body.subject, 120) || (lang === 'en' ? 'Lesson' : 'Cours');
+    const topicCovered = clampString(body.topicCovered, 1000) || subject;
+    const homeworkText = clampString(body.homeworkText, 500);
+    const realMinutes = typeof body.realMinutes === 'number' ? Math.max(0, Math.round(body.realMinutes)) : 0;
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.json({
+        summarySheet:
+          lang === 'en'
+            ? `Vokam Study Sheet — ${subject} (${realMinutes} min)\n• Covered: ${topicCovered}${homeworkText ? `\n• Homework: ${homeworkText}` : ''}`
+            : `Fiche Vokam — ${subject} (${realMinutes} min)\n• Vu en séance : ${topicCovered}${homeworkText ? `\n• Devoir : ${homeworkText}` : ''}`,
+        audioScript:
+          lang === 'en'
+            ? `Hello! Here is your Vokam recap for ${subject}. Today you worked for ${realMinutes} minutes on ${topicCovered}. ${homeworkText ? `Remember your homework: ${homeworkText}.` : 'Keep practicing!'} See you at your next lesson.`
+            : `Bonjour ! Voici ton résumé audio Vokam pour ${subject}. Aujourd'hui tu as travaillé pendant ${realMinutes} minutes sur ${topicCovered}. ${homeworkText ? `Pense à faire ton devoir : ${homeworkText}.` : 'Continue à réviser !'} À très bientôt.`,
+      });
+      return;
+    }
+
+    try {
+      const prompt =
+        lang === 'en'
+          ? `Create a concise study recap sheet and a natural ~2-3 minute spoken audio summary script in English for a student and parent.\nSubject: ${subject}\nActual duration: ${realMinutes} min\nTopics covered: ${topicCovered}\nHomework: ${homeworkText || 'None'}`
+          : `Crée une fiche courte de révision et un script audio naturel d'environ 2 à 3 minutes en français pour l'élève et son parent.\nMatière : ${subject}\nDurée réelle : ${realMinutes} min\nNotions vues : ${topicCovered}\nDevoir : ${homeworkText || 'Aucun'}`;
+
+      const interaction = await geminiClient.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'You are Assistant IA Vokam. Return strict JSON with keys "summarySheet" (concise bullet recap) and "audioScript" (warm spoken recap ready for text-to-speech, plain text no markdown).',
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              summarySheet: { type: 'string' },
+              audioScript: { type: 'string' },
+            },
+            required: ['summarySheet', 'audioScript'],
+          },
+        },
+      });
+      const raw = interaction.output_text?.trim() || '{}';
+      const parsed = JSON.parse(raw) as { summarySheet?: string; audioScript?: string };
+      res.json({
+        summarySheet: clampString(parsed.summarySheet, 2000),
+        audioScript: clampString(parsed.audioScript, 3000),
+      });
+    } catch (err) {
+      console.error('Vokam summary error:', err);
+      res.json({
+        summarySheet:
+          lang === 'en'
+            ? `Vokam Study Sheet — ${subject} (${realMinutes} min)\n• Covered: ${topicCovered}${homeworkText ? `\n• Homework: ${homeworkText}` : ''}`
+            : `Fiche Vokam — ${subject} (${realMinutes} min)\n• Vu en séance : ${topicCovered}${homeworkText ? `\n• Devoir : ${homeworkText}` : ''}`,
+        audioScript:
+          lang === 'en'
+            ? `Hello! Here is your Vokam recap for ${subject}. Today we covered ${topicCovered}. ${homeworkText ? `Homework: ${homeworkText}.` : ''}`
+            : `Bonjour ! Voici ton résumé Vokam pour ${subject}. Aujourd'hui nous avons vu ${topicCovered}. ${homeworkText ? `Devoir : ${homeworkText}.` : ''}`,
+      });
+    }
+  });
+
+  // Vokam homework AI pre-grading (always validated by teacher)
+  app.post('/api/ai/pregrade', async (req, res) => {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({ error: 'Clé API Gemini absente.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      lang?: unknown;
+      subject?: unknown;
+      instructions?: unknown;
+      modelCorrection?: unknown;
+      studentAnswer?: unknown;
+    };
+    const lang = body.lang === 'en' ? 'en' : 'fr';
+    const subject = clampString(body.subject, 100);
+    const instructions = clampString(body.instructions, 1200);
+    const modelCorrection = clampString(body.modelCorrection, 1200);
+    const studentAnswer = clampString(body.studentAnswer, 2500);
+
+    if (!studentAnswer) {
+      res.status(400).json({ error: lang === 'en' ? 'Empty student answer.' : 'Copie vide.' });
+      return;
+    }
+
+    try {
+      const prompt =
+        lang === 'en'
+          ? `Pre-grade this student submission for ${subject}. Instructions: ${instructions}. ${modelCorrection ? `Model answer: ${modelCorrection}.` : ''} Student answer: ${studentAnswer}. Propose a score out of 20 and concise constructive feedback for the teacher to validate.`
+          : `Pré-corrige cette copie d'élève en ${subject}. Consigne : ${instructions}. ${modelCorrection ? `Correction modèle : ${modelCorrection}.` : ''} Réponse de l'élève : ${studentAnswer}. Propose une note sur 20 et une appréciation constructive que l'enseignant validera.`;
+
+      const interaction = await geminiClient.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction:
+          'You are Assistant IA Vokam helping a teacher pre-grade homework. Return strict JSON with "suggestedScore" (number 0..20) and "feedback" (concise teacher-ready comment).',
+        generation_config: { thinking_level: 'low' },
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              suggestedScore: { type: 'number' },
+              feedback: { type: 'string' },
+            },
+            required: ['suggestedScore', 'feedback'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text?.trim() || '{}') as {
+        suggestedScore?: number;
+        feedback?: string;
+      };
+      const score =
+        typeof parsed.suggestedScore === 'number'
+          ? Math.max(0, Math.min(20, Math.round(parsed.suggestedScore * 2) / 2))
+          : null;
+      res.json({
+        suggestedScore: score,
+        feedback: clampString(parsed.feedback, 800),
+      });
+    } catch (err) {
+      console.error('Vokam pregrade error:', err);
+      res.status(500).json({ error: 'Pré-correction IA indisponible.' });
     }
   });
 
@@ -1169,7 +1344,7 @@ async function startServer(): Promise<void> {
 
   const port = Number(process.env.PORT) || 3000;
   server.listen(port, '0.0.0.0', () => {
-    console.log(`SaVoir server ready on http://localhost:${port}`);
+    console.log(`Vokam server ready on http://localhost:${port}`);
   });
 }
 

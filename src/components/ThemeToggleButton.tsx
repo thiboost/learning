@@ -1,6 +1,7 @@
 import React from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../lib/ThemeContext';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface ThemeToggleButtonProps {
   compact?: boolean;
@@ -9,17 +10,18 @@ interface ThemeToggleButtonProps {
 
 export function ThemeToggleButton({ compact = false, className = '' }: ThemeToggleButtonProps) {
   const { isDark, toggleTheme } = useTheme();
+  const { t } = useLanguage();
 
   if (compact) {
     return (
       <button
         type="button"
         onClick={toggleTheme}
-        aria-label={isDark ? 'Passer en mode clair' : 'Passer en mode sombre'}
-        title={isDark ? 'Mode clair' : 'Mode sombre'}
-        className={`min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors ${className}`}
+        aria-label={isDark ? t('Passer en mode clair', 'Switch to light mode') : t('Passer en mode sombre', 'Switch to dark mode')}
+        title={isDark ? t('Mode clair', 'Light mode') : t('Mode sombre', 'Dark mode')}
+        className={`w-9 h-9 inline-flex items-center justify-center rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#111626] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:border-slate-300 dark:hover:border-slate-600 transition-colors cursor-pointer shrink-0 ${className}`}
       >
-        {isDark ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
+        {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
       </button>
     );
   }
@@ -28,10 +30,10 @@ export function ThemeToggleButton({ compact = false, className = '' }: ThemeTogg
     <button
       type="button"
       onClick={toggleTheme}
-      className={`inline-flex items-center gap-2 min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap ${className}`}
+      className={`inline-flex items-center gap-2 min-h-[36px] px-3 py-1.5 rounded-lg border border-[#E3E6F0] dark:border-[#222B45] bg-white dark:bg-[#182036] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 dark:hover:border-violet-500 transition-colors whitespace-nowrap cursor-pointer ${className}`}
     >
-      {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
-      <span>{isDark ? 'Mode clair' : 'Mode sombre'}</span>
+      {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400 shrink-0" /> : <Moon className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
+      <span>{isDark ? t('Clair', 'Light') : t('Sombre', 'Dark')}</span>
     </button>
   );
 }

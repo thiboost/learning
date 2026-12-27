@@ -369,7 +369,7 @@ export function StudentRegistrationView({
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Votre mot de passe est immédiatement chiffré (PBKDF2-SHA256) sur votre appareil avant enregistrement : il n’est jamais stocké en clair.{' '}
+              Votre mot de passe est immédiatement chiffré (PBKDF2-SHA256) avant enregistrement : il n’est jamais conservé en clair.{' '}
               {existingRegistration?.hasPassword
                 ? 'Laissez vide pour conserver votre mot de passe actuel.'
                 : 'Minimum 6 caractères.'}
