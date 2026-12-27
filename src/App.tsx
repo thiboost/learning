@@ -66,6 +66,8 @@ import { NotificationsPanel } from './components/NotificationsPanel';
 import { VokamLogo as SaVoirLogo } from './components/VokamLogo';
 import { ThemeToggleButton } from './components/ThemeToggleButton';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { fetchCourses, seedSampleCurriculum } from './lib/classroomService';
 import { fetchMyWhatsAppQueues, loadQueueSnapshotLocally } from './lib/whatsappQueueService';
 import { DEFAULT_PLATFORM_SETTINGS, fetchPlatformSettings } from './lib/vokamService';
@@ -595,6 +597,7 @@ function ClassroomShell() {
                 <Search className="w-4 h-4" />
               </button>
               <ThemeToggleButton compact />
+              <PWAInstallButton variant="compact" />
               <button
                 type="button"
                 onClick={() => void loginWithGoogle()}
@@ -871,8 +874,9 @@ function ClassroomShell() {
           )}
         </nav>
 
-        {/* User footer with theme + language toggles */}
+        {/* User footer with install prompt, theme + language toggles */}
         <div className="p-3.5 border-t border-[#E3E6F0] dark:border-[#222B45] space-y-3 bg-[#FAFBFD] dark:bg-[#0D111E]">
+          <PWAInstallButton variant="sidebar" />
           <div className="flex items-center gap-2">
             <LanguageToggle compact onAfterChange={(next) => void saveUserLanguage(next)} />
             <ThemeToggleButton className="flex-1 justify-center" />
@@ -1004,6 +1008,7 @@ function ClassroomShell() {
           {activeTab === 'overview' ? (
             <OverviewView
               isAuthenticated={true}
+              userId={user.uid}
               userName={displayName}
               effectiveRole={effectiveRole}
               isAdmin={effectiveIsAdmin}
@@ -1447,6 +1452,7 @@ function ClassroomShell() {
                 </button>
               </div>
             </div>
+            <PWAInstallButton variant="banner" />
             <div className="grid grid-cols-2 gap-2.5">
               {mobileSecondaryItems.map(({ id, label, labelEn, Icon }) => {
                 const active = activeTab === id;
@@ -1481,6 +1487,7 @@ export default function App() {
         <ThemeProvider>
           <AuthProvider>
             <ClassroomShell />
+            <OfflineIndicator />
           </AuthProvider>
         </ThemeProvider>
       </LanguageProvider>

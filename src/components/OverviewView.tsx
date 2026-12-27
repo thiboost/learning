@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { ResilientImage } from './ResilientImage';
+import { QuickAudioSummaryPlayer } from './QuickAudioSummaryPlayer';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   VOKAM_EDITORIAL_IMAGES,
@@ -28,6 +29,7 @@ import type { PracticalTraining, TutorProfile, WorkshopEvent } from '../types/vo
 
 interface OverviewViewProps {
   isAuthenticated: boolean;
+  userId?: string;
   userName: string;
   effectiveRole: UserRole;
   isAdmin?: boolean;
@@ -58,7 +60,9 @@ const CATEGORY_HINTS: Record<string, { fr: string; en: string }> = {
 
 export function OverviewView({
   isAuthenticated,
+  userId,
   userName,
+  effectiveRole,
   onNavigate,
   onSelectCategory,
   onLogin,
@@ -216,6 +220,11 @@ export function OverviewView({
           </div>
         ))}
       </section>
+
+      {/* 2B. STUDENT QUICK AUDIO RECAP PLAYER */}
+      {isAuthenticated && userId && effectiveRole === 'student' && (
+        <QuickAudioSummaryPlayer userId={userId} onNavigate={onNavigate} />
+      )}
 
       {/* 3. THREE CORE PILLARS */}
       <section id="pillars" className="space-y-7 scroll-mt-24">

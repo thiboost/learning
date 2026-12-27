@@ -170,6 +170,25 @@ export async function fetchVokamSessions(userId: string, isAdmin: boolean): Prom
   }
 }
 
+export async function fetchStudentAudioRecaps(userId: string): Promise<VokamSessionRecord[]> {
+  if (!userId) return [];
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'vokamSessions'),
+        where('studentIds', 'array-contains', userId),
+        limit(15)
+      )
+    );
+    return snap.docs
+      .map((d) => d.data() as VokamSessionRecord)
+      .filter((s) => Boolean((s.aiAudioScript && s.aiAudioScript.trim()) || (s.aiSummarySheet && s.aiSummarySheet.trim())))
+      .sort((a, b) => (b.endedAt || b.startedAt || 0) - (a.endedAt || a.startedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
 export async function saveParentTrackingLink(link: ParentTrackingLink): Promise<void> {
   await setDoc(
     doc(db, 'parentLinks', link.token),
